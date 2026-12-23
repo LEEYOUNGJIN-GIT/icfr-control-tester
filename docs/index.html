@@ -90,7 +90,8 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
     <p class="note">심각도는 규칙별 위험 등급(높음 = 부정·중복·한도 우회 / 중간 = 증빙 / 낮음 = 주말 전기 단독)입니다. 실제 적용 시 회사 정책으로 조정하세요.</p>
   </section>
   <section class="panel">
-    <div class="toolbar" id="ruleChips" style="margin-bottom:12px"><button type="button" class="chip active" data-rule="all">ALL (14)</button><button type="button" class="chip" data-rule="CT-01">CT-01 (3)</button><button type="button" class="chip" data-rule="CT-02">CT-02 (3)</button><button type="button" class="chip" data-rule="CT-03">CT-03 (2)</button><button type="button" class="chip" data-rule="CT-04">CT-04 (4)</button><button type="button" class="chip" data-rule="CT-05">CT-05 (2)</button>
+    <div class="toolbar" style="margin-bottom:12px">
+      <div id="ruleChips" style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="chip active" data-rule="all">ALL (14)</button><button type="button" class="chip" data-rule="CT-01">CT-01 (3)</button><button type="button" class="chip" data-rule="CT-02">CT-02 (3)</button><button type="button" class="chip" data-rule="CT-03">CT-03 (2)</button><button type="button" class="chip" data-rule="CT-04">CT-04 (4)</button><button type="button" class="chip" data-rule="CT-05">CT-05 (2)</button></div>
       <div class="dropzone" id="dropZone">
         <span>전표 CSV를 여기로 끌어다 놓거나</span>
         <button type="button" class="btn" id="csvPickBtn">CSV 파일 선택</button>

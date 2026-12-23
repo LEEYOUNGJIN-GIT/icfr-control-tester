@@ -916,7 +916,8 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
     <p class="note">심각도는 규칙별 위험 등급(높음 = 부정·중복·한도 우회 / 중간 = 증빙 / 낮음 = 주말 전기 단독)입니다. 실제 적용 시 회사 정책으로 조정하세요.</p>
   </section>
   <section class="panel">
-    <div class="toolbar" id="ruleChips" style="margin-bottom:12px">{chips}
+    <div class="toolbar" style="margin-bottom:12px">
+      <div id="ruleChips" style="display:flex;gap:8px;flex-wrap:wrap">{chips}</div>
       <div class="dropzone" id="dropZone">
         <span>전표 CSV를 여기로 끌어다 놓거나</span>
         <button type="button" class="btn" id="csvPickBtn">CSV 파일 선택</button>
