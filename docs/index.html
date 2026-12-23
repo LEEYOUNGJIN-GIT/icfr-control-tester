@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ICFR 내부통제 전표 예외 리포트 — 샘플(합성) 데이터</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,-apple-system,"Segoe UI",sans-serif;background:#f5f6fb;color:#101828;line-height:1.5}
+.top{background:linear-gradient(135deg,#1e1b4b 0%,#3730a3 55%,#6366f1 100%);color:#fff;padding:30px 0 26px}
+.wrap{width:min(1160px,94vw);margin:0 auto}
+.eyebrow{margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#c7d2fe;font-weight:600}
+.top h1{margin:0;font-size:27px;letter-spacing:-.01em}
+.top .sub{margin:8px 0 0;color:#dbeafe;font-size:13px}
+.tag{display:inline-block;padding:2px 9px;border-radius:999px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);font-size:11px;font-weight:700;margin-left:6px;vertical-align:middle}
+main{padding:22px 0 48px;display:flex;flex-direction:column;gap:16px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.card{background:#fff;border:1px solid #e4e7ec;border-radius:14px;padding:15px 17px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+.card .label{margin:0;font-size:12px;color:#667085;font-weight:600}
+.card .value{margin:6px 0 2px;font-size:24px;font-weight:700;letter-spacing:-.02em}
+.card .sub{margin:0;font-size:12px;color:#667085}
+.card.alert{border-color:#fecdca;background:#fffbfa}
+.card.alert .value{color:#b42318}
+.panel{background:#fff;border:1px solid #e4e7ec;border-radius:16px;padding:20px 22px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+.panel h2{margin:0 0 12px;font-size:16px;letter-spacing:-.01em}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{padding:9px 10px;border-bottom:1px solid #eaecf0;text-align:left;vertical-align:top}
+th{font-size:12px;color:#667085;font-weight:600;background:#f9fafb;white-space:nowrap}
+tbody tr:hover{background:#f8faff}
+td.amount,th.amount{text-align:right;white-space:nowrap}
+td.nowrap{white-space:nowrap}
+.pill{display:inline-block;padding:1px 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.pill.bad{background:#fdecea;color:#b42318}
+.pill.good{background:#e7f6ee;color:#067647}
+.rule-block{margin-top:14px}
+.rule-block h3{margin:0 0 6px;font-size:13px;color:#3538cd}
+.rule-block .logic{margin:0 0 8px;font-size:12px;color:#667085}
+.note{margin:10px 0 0;font-size:12px;color:#667085}
+footer{color:#667085;font-size:12px}
+code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <p class="eyebrow">ICFR · Internal Control over Financial Reporting — Demo</p>
+    <h1>ICFR 내부통제 전표 이상치·SoD 점검 리포트 <span class="tag">샘플 데이터</span></h1>
+    <p class="sub">대상 기간 2026-11-05 ~ 2026-12-25 · 전표 40건 전수 테스트 · 규칙 5종</p>
+  </div>
+</header>
+<main class="wrap">
+
+    <section class="cards">
+      <div class="card"><p class="label">테스트 모집단</p><p class="value">40건</p><p class="sub">2026-11-05 ~ 2026-12-25</p></div>
+      <div class="card"><p class="label">적용 통제 테스트</p><p class="value">5개</p><p class="sub">전수 검사(full population)</p></div>
+      <div class="card alert"><p class="label">예외 전표(고유)</p><p class="value">14건</p><p class="sub">예외율 35.0%</p></div>
+      <div class="card"><p class="label">예외 발생 건수</p><p class="value">14건</p><p class="sub">규칙별 합산(중복 포함)</p></div>
+      <div class="card"><p class="label">예외 금액</p><p class="value">57,451,000원</p><p class="sub">전체 128,241,000원</p></div>
+    </section>
+  <section class="panel">
+    <h2>통제별 테스트 결과</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>ID</th><th>통제명</th><th>테스트 논리</th><th class="amount">예외 건수</th><th>판정</th></tr></thead>
+        <tbody><tr><td class='nowrap'><strong>CT-01</strong></td><td><strong>직무분리(SoD) 위반</strong><br><span style='color:#667085;font-size:12px'>전표 작성자·승인자·전기자 중 둘 이상이 같은 사람인지 검사</span></td><td><code>prepared_by = approved_by 또는 approved_by = posted_by 또는 prepared_by = posted_by</code></td><td class='amount'>3</td><td><span class="pill bad">예외 있음</span></td></tr><tr><td class='nowrap'><strong>CT-02</strong></td><td><strong>주말·공휴일 전기</strong><br><span style='color:#667085;font-size:12px'>토·일요일 또는 공휴일에 전기된 전표 검사</span></td><td><code>posting_date.weekday() ∈ {토, 일} 또는 공휴일 목록</code></td><td class='amount'>3</td><td><span class="pill bad">예외 있음</span></td></tr><tr><td class='nowrap'><strong>CT-03</strong></td><td><strong>중복 전표(중복 매입)</strong><br><span style='color:#667085;font-size:12px'>거래처·금액·전기일이 모두 같은 전표가 2건 이상인지 검사</span></td><td><code>(vendor_id, amount_krw, posting_date) 그룹 크기 ≥ 2</code></td><td class='amount'>2</td><td><span class="pill bad">예외 있음</span></td></tr><tr><td class='nowrap'><strong>CT-04</strong></td><td><strong>승인 한도 우회</strong><br><span style='color:#667085;font-size:12px'>금액 대비 승인 단계가 부족하거나, 승인 임계값의 90% 이상~미만 구간에 걸린 전표 검사</span></td><td><code>required_level &gt; approval_level 또는 threshold × 0.9 ≤ amount &lt; threshold</code></td><td class='amount'>4</td><td><span class="pill bad">예외 있음</span></td></tr><tr><td class='nowrap'><strong>CT-05</strong></td><td><strong>증빙 미첨부</strong><br><span style='color:#667085;font-size:12px'>10만 원 이상 전표 중 증빙 첨부가 N인 전표 검사</span></td><td><code>evidence_attached = &#x27;N&#x27; and amount_krw ≥ 100,000</code></td><td class='amount'>2</td><td><span class="pill bad">예외 있음</span></td></tr></tbody>
+      </table>
+    </div>
+    <p class="note">모든 수치는 합성(synthetic) 샘플 데이터에서 생성된 데모 결과입니다.</p>
+  </section>
+  <section class="panel">
+    <h2>예외 상세</h2>
+    <div class='rule-block'><h3>CT-01 · 직무분리(SoD) 위반 — 3건</h3><p class='logic'>전표 작성자·승인자·전기자 중 둘 이상이 같은 사람인지 검사 (prepared_by = approved_by 또는 approved_by = posted_by 또는 prepared_by = posted_by)</p><div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>JE-2026-0007</strong></td><td class='nowrap'>2026-12-01</td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>2,926,000원</td><td>월간 전문가 자문 수수료</td><td class='nowrap'>E1002 / E1002 / E1010</td><td>동일인 중복: 작성자=승인자(E1002)</td></tr><tr><td class='nowrap'><strong>JE-2026-0019</strong></td><td class='nowrap'>2026-12-02</td><td>6800 통신비</td><td>V-1002 가온물류</td><td class='amount'>122,000원</td><td>사내 전용 회선 이용료</td><td class='nowrap'>E1005 / E1009 / E1009</td><td>동일인 중복: 승인자=전기자(E1009)</td></tr><tr><td class='nowrap'><strong>JE-2026-0031</strong></td><td class='nowrap'>2026-12-03</td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>1,812,000원</td><td>월간 전문가 자문 수수료</td><td class='nowrap'>E1010 / E1007 / E1010</td><td>동일인 중복: 작성자=전기자(E1010)</td></tr></tbody></table></div></div>
+<div class='rule-block'><h3>CT-02 · 주말·공휴일 전기 — 3건</h3><p class='logic'>토·일요일 또는 공휴일에 전기된 전표 검사 (posting_date.weekday() ∈ {토, 일} 또는 공휴일 목록)</p><div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>JE-2026-0012</strong></td><td class='nowrap'>2026-11-14</td><td>6500 광고선전비</td><td>V-1005 대한여행사</td><td class='amount'>2,278,000원</td><td>온라인 캠페인 집행</td><td class='nowrap'>E1003 / E1006 / E1009</td><td>토요일 전기(2026-11-14)</td></tr><tr><td class='nowrap'><strong>JE-2026-0024</strong></td><td class='nowrap'>2026-12-25</td><td>6300 소모품비</td><td>V-1001 한빛사무용품</td><td class='amount'>437,000원</td><td>사무 소모품 구입</td><td class='nowrap'>E1005 / E1006 / E1009</td><td>공휴일 전기(2026-12-25 성탄절)</td></tr><tr><td class='nowrap'><strong>JE-2026-0035</strong></td><td class='nowrap'>2026-12-06</td><td>6800 통신비</td><td>V-1002 가온물류</td><td class='amount'>176,000원</td><td>사내 전용 회선 이용료</td><td class='nowrap'>E1001 / E1008 / E1010</td><td>일요일 전기(2026-12-06)</td></tr></tbody></table></div></div>
+<div class='rule-block'><h3>CT-03 · 중복 전표(중복 매입) — 2건</h3><p class='logic'>거래처·금액·전기일이 모두 같은 전표가 2건 이상인지 검사 ((vendor_id, amount_krw, posting_date) 그룹 크기 ≥ 2)</p><div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>JE-2026-0021</strong></td><td class='nowrap'>2026-12-03</td><td>6400 지급수수료</td><td>V-1003 미래전산</td><td class='amount'>2,480,000원</td><td>IT 장비 유지보수 용역비</td><td class='nowrap'>E1002 / E1006 / E1010</td><td>동일 조합 2건: JE-2026-0021, JE-2026-0022 (V-1003, 2,480,000원, 2026-12-03)</td></tr><tr><td class='nowrap'><strong>JE-2026-0022</strong></td><td class='nowrap'>2026-12-03</td><td>6400 지급수수료</td><td>V-1003 미래전산</td><td class='amount'>2,480,000원</td><td>IT 장비 유지보수 용역비</td><td class='nowrap'>E1003 / E1007 / E1009</td><td>동일 조합 2건: JE-2026-0021, JE-2026-0022 (V-1003, 2,480,000원, 2026-12-03)</td></tr></tbody></table></div></div>
+<div class='rule-block'><h3>CT-04 · 승인 한도 우회 — 4건</h3><p class='logic'>금액 대비 승인 단계가 부족하거나, 승인 임계값의 90% 이상~미만 구간에 걸린 전표 검사 (required_level &gt; approval_level 또는 threshold × 0.9 ≤ amount &lt; threshold)</p><div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>JE-2026-0017</strong></td><td class='nowrap'>2026-11-24</td><td>6600 외주용역비</td><td>V-1004 세종인쇄</td><td class='amount'>4,736,000원</td><td>시스템 운영 외주 용역</td><td class='nowrap'>E1003 / E1008 / E1010</td><td>한도 직전 구간: LEVEL 1→2 임계값 5,000,000원의 94.7% — 분할 승인 여부 확인</td></tr><tr><td class='nowrap'><strong>JE-2026-0028</strong></td><td class='nowrap'>2026-11-20</td><td>6500 광고선전비</td><td>V-1005 대한여행사</td><td class='amount'>4,860,000원</td><td>온라인 캠페인 집행</td><td class='nowrap'>E1004 / E1007 / E1009</td><td>한도 직전 구간: LEVEL 1→2 임계값 5,000,000원의 97.2% — 분할 승인 여부 확인</td></tr><tr><td class='nowrap'><strong>JE-2026-0033</strong></td><td class='nowrap'>2026-12-11</td><td>6600 외주용역비</td><td>V-1004 세종인쇄</td><td class='amount'>8,400,000원</td><td>시스템 운영 외주 용역</td><td class='nowrap'>E1004 / E1006 / E1010</td><td>승인 단계 부족: 8,400,000원은 LEVEL 2 이상 필요, 실제 LEVEL 1</td></tr><tr><td class='nowrap'><strong>JE-2026-0039</strong></td><td class='nowrap'>2026-11-18</td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>18,600,000원</td><td>월간 전문가 자문 수수료</td><td class='nowrap'>E1005 / E1006 / E1010</td><td>한도 직전 구간: LEVEL 2→3 임계값 20,000,000원의 93.0% — 분할 승인 여부 확인</td></tr></tbody></table></div></div>
+<div class='rule-block'><h3>CT-05 · 증빙 미첨부 — 2건</h3><p class='logic'>10만 원 이상 전표 중 증빙 첨부가 N인 전표 검사 (evidence_attached = &#x27;N&#x27; and amount_krw ≥ 100,000)</p><div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>JE-2026-0015</strong></td><td class='nowrap'>2026-11-16</td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>2,798,000원</td><td>월간 전문가 자문 수수료</td><td class='nowrap'>E1001 / E1006 / E1010</td><td>증빙 미첨부 (금액 2,798,000원 ≥ 기준 100,000원)</td></tr><tr><td class='nowrap'><strong>JE-2026-0036</strong></td><td class='nowrap'>2026-11-05</td><td>6500 광고선전비</td><td>V-1005 대한여행사</td><td class='amount'>5,346,000원</td><td>온라인 캠페인 집행</td><td class='nowrap'>E1002 / E1006 / E1009</td><td>증빙 미첨부 (금액 5,346,000원 ≥ 기준 100,000원)</td></tr></tbody></table></div></div>
+  </section>
+  <section class="panel">
+    <h2>테스트 방법론</h2>
+    <ul style="margin:0;padding-left:18px;font-size:13px;color:#344054">
+      <li><strong>모집단</strong>: 테스트 기간의 전체 전표(전수 검사). 표본 추출 없음.</li>
+      <li><strong>CT-01 직무분리(SoD)</strong>: 작성자·승인자·전기자 중 둘 이상이 동일인인 전표를 예외로 본다.</li>
+      <li><strong>CT-02 주말·공휴일 전기</strong>: 토·일요일 및 공휴일 전기 전표를 예외로 본다.</li>
+      <li><strong>CT-03 중복 전표</strong>: 거래처·금액·전기일이 같은 조합이 2건 이상이면 구성 전표 모두 예외로 본다.</li>
+      <li><strong>CT-04 승인 한도 우회</strong>: 금액별 필요 승인 단계(LEVEL 1 &lt; 500만 원 ≤ LEVEL 2 &lt; 2,000만 원 ≤ LEVEL 3)보다 낮은 승인,
+        또는 다음 임계값의 90% 이상~미만 금액(분할 승인 의심)을 예외로 본다.</li>
+      <li><strong>CT-05 증빙 미첨부</strong>: 10만 원 이상 전표 중 증빙 첨부가 N인 경우 예외로 본다.</li>
+    </ul>
+    <p class="note">임계값·공휴일 목록·증빙 기준은 데모용 설정이며, 실제 적용 시 회사 정책·공휴일 데이터로 교체해야 합니다.</p>
+  </section>
+  <footer>
+    <p>이 리포트는 <code>scripts/run_control_tests.py</code> 가 <code>data/sample_journal.csv</code> 로부터 자동 생성했습니다(표준 라이브러리만 사용). 데이터는 합성 샘플이며 실존 회사·거래·개인 정보를 포함하지 않습니다.</p>
+  </footer>
+</main>
+</body>
+</html>

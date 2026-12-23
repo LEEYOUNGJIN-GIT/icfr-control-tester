@@ -1,0 +1,144 @@
+# icfr-control-tester
+
+> **ICFR·내부통제 전표 이상치 · SoD(직무분리) 위반 자동 점검 데모** — 표준 라이브러리만 쓰는 zero-dependency 데모
+
+[![Demo](https://img.shields.io/badge/demo-GitHub%20Pages-6366f1)](https://leeyoungjin-git.github.io/icfr-control-tester/)
+![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
+![Dependencies](https://img.shields.io/badge/dependencies-none-12b76a)
+![Data](https://img.shields.io/badge/data-synthetic%20only-12b76a)
+
+**라이브 데모(placeholder)** → <https://leeyoungjin-git.github.io/icfr-control-tester/>
+*(저장소 Settings → Pages → Branch `main` / folder `/docs` 를 활성화하면 바로 열립니다.)*
+
+---
+
+## 무엇을 보여 주나요?
+
+내부회계관리제도(ICFR) 점검에서 반복되는 **전표 단위 통제 테스트**를
+작은 파이썬 스크립트 하나로 재현한 데모입니다.
+
+- 전표 CSV(합성 40건)에 **5개 통제 테스트**를 전수 수행합니다.
+- 결과를 **터미널 요약**과 **단독 HTML 예외 리포트**(`docs/index.html`)로 냅니다.
+- 리포트에는 통제별 판정표, 예외 상세(전표번호·전기일·계정·거래처·금액·작성/승인/전기자·사유),
+  테스트 방법론이 담깁니다.
+
+| 통제 ID | 통제명 | 테스트 논리 |
+|---|---|---|
+| **CT-01** | 직무분리(SoD) 위반 | `prepared_by = approved_by` 또는 `approved_by = posted_by` 또는 `prepared_by = posted_by` |
+| **CT-02** | 주말·공휴일 전기 | 전기일이 토·일요일 또는 공휴일 |
+| **CT-03** | 중복 전표(중복 매입) | `(vendor_id, amount_krw, posting_date)` 조합이 2건 이상 |
+| **CT-04** | 승인 한도 우회 | 승인 단계 부족(`required_level > approval_level`) **또는** 임계값의 90% 이상~미만 금액(분할 승인 의심) |
+| **CT-05** | 증빙 미첨부 | 10만 원 이상 전표 중 `evidence_attached = N` |
+
+샘플 데이터에는 각 통제에 걸리는 전표가 **의도적으로 심어져** 있어, 실행 즉시
+"무엇을 어떻게 잡아내는지"를 확인할 수 있습니다.
+
+---
+
+## 빠른 시작
+
+```bash
+# 1) 샘플 전표로 즉시 실행 (설치할 것 없음 — 표준 라이브러리만 사용)
+python3 scripts/run_control_tests.py
+
+# 2) 경로 지정
+python3 scripts/run_control_tests.py \
+  --input data/sample_journal.csv \
+  --output docs/index.html
+```
+
+실행 결과(샘플 데이터, 2026-12-23 기준):
+
+```text
+[통제별 결과]
+  CT-01 직무분리(SoD) 위반       예외  3건   ⚠ 예외
+  CT-02 주말·공휴일 전기          예외  3건   ⚠ 예외
+  CT-03 중복 전표(중복 매입)       예외  2건   ⚠ 예외
+  CT-04 승인 한도 우회           예외  4건   ⚠ 예외
+  CT-05 증빙 미첨부             예외  2건   ⚠ 예외
+...
+요약: 통제 5개 중 예외 발생 5개 · 예외 전표 14건 / 40건 (35.0%)
+HTML 리포트 생성: docs/index.html
+```
+
+- 종료코드: `0` 정상, `2` 입력·컬럼 오류 (몇 행 몇 열이 문제인지 stderr에 출력)
+
+---
+
+## 입력 데이터 스키마 (`data/sample_journal.csv`)
+
+| 컬럼 | 설명 | 예시 |
+|---|---|---|
+| `entry_id` | 전표번호 | `JE-2026-0001` |
+| `posting_date` | 전기일 (YYYY-MM-DD) | `2026-11-05` |
+| `period` | 회계기간 | `2026-11` |
+| `je_type` | 분개 유형 (`AP`/`JV`) | `AP` |
+| `account_code` / `account_name` | 계정 코드 / 계정명 | `6600` / `외주용역비` |
+| `cost_center` | 코스트센터 | `CC-200 영업` |
+| `vendor_id` / `vendor_name` | 거래처 코드 / 거래처명 | `V-1004` / `세종인쇄` |
+| `description` | 적요 | `시스템 운영 외주 용역` |
+| `amount_krw` | 금액(원) | `5674000` |
+| `prepared_by` | 작성자 | `E1002` |
+| `approved_by` | 승인자 | `E1007` |
+| `posted_by` | 전기자 | `E1010` |
+| `approval_level` | 적용 승인 단계 (1/2/3) | `2` |
+| `evidence_attached` | 증빙 첨부 여부 (`Y`/`N`) | `Y` |
+
+**승인 한도 정책(데모 기본값)** — `scripts/run_control_tests.py` 상단 `APPROVAL_THRESHOLDS` 에서 수정
+
+| 금액 구간 | 필요 승인 단계 |
+|---|---|
+| 500만 원 미만 | LEVEL 1 |
+| 500만 원 이상 ~ 2,000만 원 미만 | LEVEL 2 이상 |
+| 2,000만 원 이상 | LEVEL 3 |
+
+- **분할 승인 의심 구간**: 다음 임계값의 90% 이상 ~ 임계값 미만 (`NEAR_THRESHOLD_RATIO = 0.90`)
+- **공휴일 목록**: `KR_PUBLIC_HOLIDAYS` (데모 기간 중심 근사 목록 → 실무에서는 공휴일 데이터로 교체)
+- **증빙 기준 금액**: `EVIDENCE_MIN_AMOUNT = 100_000`
+
+> ⚠ `data/sample_journal.csv` 는 **합성(synthetic) 데이터**입니다. 실존 회사·계좌·거래처·세금 정보를
+> 포함하지 않으며, 금액·이름·코드는 모두 데모용으로 지어낸 값입니다.
+
+---
+
+## 프로젝트 구조
+
+```text
+icfr-control-tester/
+├── data/
+│   └── sample_journal.csv           # 합성 전표 40건 (통제 예외 시드 포함)
+├── scripts/
+│   └── run_control_tests.py         # 5개 통제 테스트 + HTML 리포트 (stdlib only)
+├── docs/
+│   └── index.html                   # 생성된 예외 리포트 (GitHub Pages 루트)
+├── .gitignore
+└── README.md
+```
+
+---
+
+## 무엇을 검증하는 도구인가요 (도메인 관점)
+
+- **직무분리(SoD)** — 작성·승인·전기가 한 사람에게 몰리면 내부통제가 무너집니다.
+  스크립트는 세 역할의 중복 조합을 모두 검사합니다.
+- **기간 마감 통제** — 주말·공휴일 전기는 마감 조작이나 일괄 처리의 신호일 수 있어 별도로 봅니다.
+- **중복 지급** — 같은 거래처·금액·전기일의 전표가 두 번 생기면 중복 매입(이중 지급) 위험입니다.
+- **승인 한도 우회** — 큰 건을 쪼개거나 한도 직전 금액으로 승인 단계를 피하는 패턴을 잡습니다.
+- **증빙** — 적격 증빙 없는 지출은 감사 지적 1순위입니다.
+
+실무 확장 아이디어:
+
+| 확장 | 내용 |
+|---|---|
+| 규칙 설정 외부화 | `config/rules.json` 으로 임계값·공휴일·증빙 기준 분리 |
+| ERP 연동 | SAP·더존 등에서 전표 추출 CSV를 그대로 `--input` 으로 투입 |
+| 예외 워크플로 | 예외 전표별 담당자·조치상태·재검토일 추적 (`exceptions.csv`) |
+| 표본·전수 모드 | 대용량은 표본 추출(MUS 등) 옵션 추가 |
+| 리포트 확장 | PDF 인쇄용 스타일, 통제별 추이 비교, 전기 대비 신규 예외 강조 |
+
+---
+
+## 라이선스 / 주의
+
+- 샘플 데이터는 전부 합성이며 실존 기업·개인 정보가 없습니다.
+- 본 데모는 ICFR 점검 자동화의 개념 검증용이며, 공인 감사 의견이나 법적 결론을 제공하지 않습니다.
