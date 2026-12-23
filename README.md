@@ -7,8 +7,8 @@
 ![Dependencies](https://img.shields.io/badge/dependencies-none-12b76a)
 ![Data](https://img.shields.io/badge/data-synthetic%20only-12b76a)
 
-**라이브 데모(placeholder)** → <https://leeyoungjin-git.github.io/icfr-control-tester/>
-*(저장소 Settings → Pages → Branch `main` / folder `/docs` 를 활성화하면 바로 열립니다.)*
+**라이브 데모** → <https://leeyoungjin-git.github.io/icfr-control-tester/>
+*(GitHub Pages — `main` 브랜치 `/docs` 폴더에서 자동 배포. `python3 scripts/run_control_tests.py` 로 `docs/index.html` 을 다시 만들고 커밋하면 사이트에 반영됩니다.)*
 
 ---
 
