@@ -27,11 +27,19 @@
 | **Related Open-Source Demos 바닥글** | 같은 시리즈의 공개 데모 6종 상호 링크 (현재 페이지는 `aria-current` 로 표시) |
 | **모바일 보정** | ≤480px 폭에서 툴바·드롭존이 줄바꿈되고 제목·카드 크기를 조정해 가로 스크롤이 없습니다 |
 
+### v0.5 — 샘플 전표 CSV 템플릿 + 예외 건 CSV 내보내기
+
+| 기능 | 설명 |
+|---|---|
+| **샘플 전표 CSV 다운로드** | 툴바의 `샘플 전표 CSV 다운로드` 버튼이 헤더 + 합성 샘플 전표 8건을 브라우저 안에서 `sample_journal_template.csv` 로 만들어 내려받습니다. 받은 파일을 그대로 다시 업로드해 5개 통제 규칙이 도는지 바로 확인할 수 있습니다 |
+| **예외 건 CSV 내보내기** | `예외 건 CSV 내보내기` 버튼이 현재 필터(전체 또는 선택한 `CT-0x`)의 예외 건만 UTF-8 BOM CSV(`icfr_exceptions_all.csv` / `icfr_exceptions_CT-01.csv` …)로 내려받습니다. 규칙·심각도·전표번호·전기일·계정·거래처·금액·작성/승인/전기·예외 사유 열이 들어 있어 Excel·감사 워킹페이퍼에서 바로 검토할 수 있습니다 |
+| **테스트** | `python3 -m unittest discover -s tests` — 28개 테스트 (v0.5 템플릿·예외 내보내기 5개 포함) |
+
 **빠른 시작** — 표준 라이브러리만 사용, 설치할 것 없음:
 
 ```bash
 python3 scripts/run_control_tests.py               # data/sample_journal.csv → docs/index.html
-python3 -m unittest discover -s tests              # 23개 테스트
+python3 -m unittest discover -s tests              # 28개 테스트
 ```
 
 ---

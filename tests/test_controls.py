@@ -244,6 +244,55 @@ class TestRenderHtml(unittest.TestCase):
             self.assertIn(f"https://leeyoungjin-git.github.io/{slug}/", self.doc)
 
 
+class TestV05CsvTemplateAndExceptionExport(unittest.TestCase):
+    def setUp(self):
+        self.rows = rc.load_journal(SAMPLE)
+        self.data = rc.run_all_tests(self.rows)
+        self.doc = rc.render_html(self.data, self.rows)
+
+    def test_buttons_and_client_js_present(self):
+        for needle in ('id="templateBtn"', "샘플 전표 CSV 다운로드", 'id="exportExcBtn"',
+                       "예외 건 CSV 내보내기", "buildTemplateCsv", "buildExceptionsCsv",
+                       "sample_journal_template.csv", "icfr_exceptions_", "URL.createObjectURL",
+                       "text/csv;charset=utf-8"):
+            self.assertIn(needle, self.doc)
+        self.assertIn("v0.5", self.doc)
+
+    def test_template_csv_roundtrips_through_loader(self):
+        text = rc.build_template_csv(self.rows, limit=8)
+        self.assertEqual(text.splitlines()[0], ",".join(rc.REQUIRED_COLUMNS))
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "sample_journal_template.csv"
+            p.write_text("\ufeff" + text, encoding="utf-8")
+            loaded = rc.load_journal(p)
+        self.assertEqual(len(loaded), 8)
+        self.assertEqual(loaded[0]["entry_id"], "JE-2026-0001")
+        self.assertEqual(loaded[0]["amount_krw"], 5674000)
+        data = rc.run_all_tests(loaded)
+        self.assertEqual(data["total_entries"], 8)
+
+    def test_exceptions_csv_contains_only_exceptions(self):
+        text = rc.exceptions_to_csv(self.data)
+        parsed = list(csv.DictReader(io.StringIO(text)))
+        self.assertEqual(len(parsed), self.data["exception_count"])
+        self.assertEqual(list(parsed[0].keys()), rc.EXCEPTION_CSV_COLUMNS)
+        self.assertTrue(all(r["rule_id"].startswith("CT-0") for r in parsed))
+        self.assertTrue(all(r["severity_label"] in ("높음", "중간", "낮음") for r in parsed))
+
+    def test_exceptions_csv_filtered_by_rule(self):
+        for rule_id in ("CT-01", "CT-05"):
+            text = rc.exceptions_to_csv(self.data, rule_id=rule_id)
+            parsed = list(csv.DictReader(io.StringIO(text)))
+            self.assertEqual(len(parsed), len(self.data["results"][rule_id]))
+            self.assertTrue(all(r["rule_id"] == rule_id for r in parsed))
+
+    def test_exceptions_csv_escapes_commas_and_quotes(self):
+        rows = [_row(entry_id="JE-X", description='용역, "특수" 건', amount_krw=200000, evidence_attached="N")]
+        data = rc.run_all_tests(rows)
+        parsed = list(csv.DictReader(io.StringIO(rc.exceptions_to_csv(data))))
+        self.assertEqual(parsed[0]["description"], '용역, "특수" 건')
+
+
 class TestCLI(unittest.TestCase):
     def test_end_to_end(self):
         with tempfile.TemporaryDirectory() as td:

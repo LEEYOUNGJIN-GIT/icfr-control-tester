@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ICFR·내부통제 전표 이상치 자동 점검 데모 (표준 라이브러리만 사용) — v0.4.
+"""ICFR·내부통제 전표 이상치 자동 점검 데모 (표준 라이브러리만 사용) — v0.5.
 
 `data/sample_journal.csv` (합성 샘플)에 5개 통제 테스트를 수행하고,
 터미널 요약과 함께 `docs/index.html` 예외 리포트를 생성한다.
@@ -21,6 +21,12 @@ v0.4 추가
   · Related Open-Source Demos 바닥글 — 6개 공개 데모 상호 링크
   · 모발일(≤480px) 레이아웃 보정
 
+v0.5 추가
+  · 샘플 전표 CSV 다운로드 버튼 — 헤더와 합성 샘플 전표 8건을 브라우저에서
+    바로 CSV로 만들어 내려받고, 그대로 다시 업로드해 검증할 수 있다
+  · 예외 건 CSV 내보내기 버튼 — 현재 필터(전체/CT-0x)의 예외 건만 UTF-8 BOM CSV로
+    내려받아 감사 워킹페이퍼·Excel에서 바로 검토할 수 있다
+
 사용 예:
     python3 scripts/run_control_tests.py
     python3 scripts/run_control_tests.py --input data/sample_journal.csv --output docs/index.html
@@ -30,6 +36,7 @@ from __future__ import annotations
 import argparse
 import csv
 import html
+import io
 import json
 import math
 import sys
@@ -96,6 +103,13 @@ KR_PUBLIC_HOLIDAYS = {
 SEVERITY_ORDER = ["high", "medium", "low"]
 SEVERITY_LABEL = {"high": "높음", "medium": "중간", "low": "낮음"}
 SEVERITY_COLOR = {"high": "#b42318", "medium": "#f79009", "low": "#2f5df5"}
+
+# v0.5 — 예외 건 CSV 내보내기 열 순서 (브라우저 JS 와 동일)
+EXCEPTION_CSV_COLUMNS = [
+    "rule_id", "rule_name", "severity", "severity_label", "entry_id", "posting_date",
+    "account", "cost_center", "vendor", "description", "amount_krw",
+    "prepared_by", "approved_by", "posted_by", "detail",
+]
 
 RULES = [
     {
@@ -192,6 +206,32 @@ def load_journal(path: Path) -> list[dict]:
 # ---------------------------------------------------------------------------
 # 통제 테스트
 # ---------------------------------------------------------------------------
+
+def build_template_csv(rows: list[dict], limit: int = 8) -> str:
+    """샘플 전표 CSV 템플릿 텍스트(헤더 + 합성 샘플 행) — 브라우저 JS 템플릿과 같은 규칙."""
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=REQUIRED_COLUMNS, extrasaction="ignore", lineterminator="\r\n")
+    writer.writeheader()
+    for row in rows[:limit]:
+        writer.writerow(row)
+    return buf.getvalue()
+
+
+def exceptions_to_csv(data: dict, rule_id: str = "all") -> str:
+    """예외 건만 담은 CSV 텍스트 (UTF-8 BOM 은 내려받을 때 붙인다)."""
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=EXCEPTION_CSV_COLUMNS, extrasaction="ignore", lineterminator="\r\n")
+    writer.writeheader()
+    for rule in RULES:
+        if rule_id != "all" and rule_id != rule["id"]:
+            continue
+        for exc in data["results"].get(rule["id"], []):
+            rec = dict(exc)
+            rec["severity"] = rule["severity"]
+            rec["severity_label"] = SEVERITY_LABEL[rule["severity"]]
+            writer.writerow(rec)
+    return buf.getvalue()
+
 
 def _exc(row: dict, rule_id: str, detail: str) -> dict:
     return {
@@ -815,6 +855,63 @@ REPORT_JS = r"""
   var printBtn = $("printBtn");
   if (printBtn) printBtn.addEventListener("click", function () { window.print(); });
 
+  // ---------- v0.5: 샘플 전표 CSV 템플릿 / 예외 건 CSV 내보내기 ----------
+  var EXC_COLUMNS = ["rule_id","rule_name","severity","severity_label","entry_id","posting_date",
+    "account","cost_center","vendor","description","amount_krw",
+    "prepared_by","approved_by","posted_by","detail"];
+  function csvCell(v) {
+    var s = String(v === null || v === undefined ? "" : v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function buildTemplateCsv(rows, limit) {
+    var out = [REQUIRED.join(",")];
+    rows.slice(0, limit || 8).forEach(function (r) {
+      out.push(REQUIRED.map(function (c) { return csvCell(r[c]); }).join(","));
+    });
+    return out.join("\r\n") + "\r\n";
+  }
+  function buildExceptionsCsv(data, ruleId) {
+    var lines = [EXC_COLUMNS.join(",")];
+    RULES.forEach(function (rule) {
+      if (ruleId && ruleId !== "all" && ruleId !== rule.id) return;
+      (data.results[rule.id] || []).forEach(function (e) {
+        var rec = {
+          rule_id: e.rule_id, rule_name: e.rule_name, severity: rule.severity,
+          severity_label: SEV_LABEL[rule.severity], entry_id: e.entry_id,
+          posting_date: e.posting_date, account: e.account, cost_center: e.cost_center,
+          vendor: e.vendor, description: e.description, amount_krw: e.amount_krw,
+          prepared_by: e.prepared_by, approved_by: e.approved_by, posted_by: e.posted_by,
+          detail: e.detail
+        };
+        lines.push(EXC_COLUMNS.map(function (c) { return csvCell(rec[c]); }).join(","));
+      });
+    });
+    return lines.join("\r\n") + "\r\n";
+  }
+  function downloadText(name, text, mime) {
+    var blob = new Blob(["\ufeff" + text], { type: mime || "text/csv;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+  var templateBtn = $("templateBtn");
+  if (templateBtn) templateBtn.addEventListener("click", function () {
+    downloadText("sample_journal_template.csv", buildTemplateCsv(initialRows, 8));
+    setStatus("샘플 전표 CSV 템플릿(sample_journal_template.csv)을 내려받았습니다 — 헤더와 8건 샘플 전표가 들어 있어 그대로 다시 업로드해 볼 수 있습니다.", "ok");
+  });
+  var exportExcBtn = $("exportExcBtn");
+  if (exportExcBtn) exportExcBtn.addEventListener("click", function () {
+    var suffix = state.rule === "all" ? "all" : state.rule;
+    var n = state.rule === "all" ? state.data.exception_count : (state.data.results[state.rule] || []).length;
+    downloadText("icfr_exceptions_" + suffix + ".csv", buildExceptionsCsv(state.data, state.rule));
+    setStatus("예외 건 " + n + "건을 icfr_exceptions_" + suffix + ".csv 로 내보냈습니다 (UTF-8 BOM — Excel에서 바로 열립니다).", "ok");
+  });
+
   state.data = runAll(initialRows);
   render();
   setStatus("샘플 데이터 표시 중 — 같은 컬럼의 전표 CSV를 선택하거나 끌어다 놓으면 5개 통제 규칙을 브라우저에서 바로 실행합니다.", "");
@@ -946,7 +1043,7 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
 <body>
 <header class="top">
   <div class="wrap">
-    <p class="eyebrow">ICFR · Internal Control over Financial Reporting — Demo · v0.4</p>
+    <p class="eyebrow">ICFR · Internal Control over Financial Reporting — Demo · v0.5</p>
     <h1>ICFR 내부통제 전표 이상치·SoD 점검 리포트 <span class="tag">샘플 데이터</span></h1>
     <p class="sub" id="subline">대상 기간 {esc(data['date_from'])} ~ {esc(data['date_to'])} · 전표 {data['total_entries']}건 전수 테스트 · 규칙 {len(RULES)}종 · <span class="tag">{esc(dataset_label)}</span></p>
   </div>
@@ -968,6 +1065,8 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
         <span>전표 CSV를 여기로 끌어다 놓거나</span>
         <button type="button" class="btn" id="csvPickBtn">CSV 파일 선택</button>
         <button type="button" class="btn ghost" id="resetBtn">샘플로 되돌리기</button>
+        <button type="button" class="btn ghost" id="templateBtn" title="헤더와 합성 샘플 전표 8건이 든 CSV를 내려받아 바로 다시 업로드해 볼 수 있습니다">샘플 전표 CSV 다운로드</button>
+        <button type="button" class="btn ghost" id="exportExcBtn" title="현재 필터의 예외 건만 UTF-8 BOM CSV로 내보냅니다">예외 건 CSV 내보내기</button>
         <button type="button" class="btn ghost" id="printBtn">인쇄 / PDF 저장</button>
         <input type="file" id="csvInput" class="sr-only" accept=".csv,text/csv" aria-label="전표 CSV 파일 선택">
       </div>
@@ -998,11 +1097,11 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
         또는 다음 임계값의 90% 이상~미만 금액(분할 승인 의심)을 예외로 본다.</li>
       <li><strong>CT-05 증빙 미첨부</strong>: 10만 원 이상 전표 중 증빙 첨부가 N인 경우 예외로 본다.</li>
     </ul>
-    <p class="note">임계값·공휴일 목록·증빙 기준은 데모용 설정이며, 실제 적용 시 회사 정책·공휴일 데이터로 교체해야 합니다. CSV 파일 선택 기능은 브라우저 안에서만 동작하며 어디로도 파일을 보내지 않습니다.</p>
+    <p class="note">임계값·공휴일 목록·증빙 기준은 데모용 설정이며, 실제 적용 시 회사 정책·공휴일 데이터로 교체해야 합니다. CSV 파일 선택 기능은 브라우저 안에서만 동작하며 어디로도 파일을 보내지 않습니다. <strong>샘플 전표 CSV 다운로드</strong> 버튼으로 헤더와 샘플 전표가 든 CSV를 받아 바로 다시 업로드해 볼 수 있고, <strong>예외 건 CSV 내보내기</strong> 버튼으로 현재 필터의 예외 건만 UTF-8 BOM CSV로 내려받을 수 있습니다.</p>
   </section>
   {related_demos_nav("icfr-control-tester")}
   <footer>
-    <p>이 리포트는 <code>scripts/run_control_tests.py</code> 가 <code>data/sample_journal.csv</code> 로부터 자동 생성했습니다(표준 라이브러리만 사용). 데이터는 합성 샘플이며 실존 회사·거래·개인 정보를 포함하지 않습니다. <strong>인쇄 / PDF 저장</strong> 버튼으로 브라우저 인쇄 대화상자에서 감사 제출용 PDF로 내보낼 수 있습니다.</p>
+    <p>이 리포트는 <code>scripts/run_control_tests.py</code> 가 <code>data/sample_journal.csv</code> 로부터 자동 생성했습니다(표준 라이브러리만 사용). 데이터는 합성 샘플이며 실존 회사·거래·개인 정보를 포함하지 않습니다. <strong>샘플 전표 CSV 다운로드</strong>와 <strong>예외 건 CSV 내보내기</strong> 버튼을 제공하며, <strong>인쇄 / PDF 저장</strong> 버튼으로 브라우저 인쇄 대화상자에서 감사 제출용 PDF로 내보낼 수 있습니다.</p>
   </footer>
 </main>
 <script id="initialJournal" type="application/json">{payload}</script>
