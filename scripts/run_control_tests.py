@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ICFR·내부통제 전표 이상치 자동 점검 데모 (표준 라이브러리만 사용) — v0.3.
+"""ICFR·내부통제 전표 이상치 자동 점검 데모 (표준 라이브러리만 사용) — v0.4.
 
 `data/sample_journal.csv` (합성 샘플)에 5개 통제 테스트를 수행하고,
 터미널 요약과 함께 `docs/index.html` 예외 리포트를 생성한다.
@@ -15,6 +15,11 @@ v0.3 추가 (HTML 리포트)
   · 통제 필터 칩(ALL / CT-01~CT-05) — 선택한 통제의 예외 상세만 표시
   · 심각도(높음/중간/낮음) 인라인 SVG 도넛 + 범례
   · 브라우저 내 전표 CSV 업로드 — 5개 통제 규칙을 JavaScript로 그 자리에서 실행
+
+v0.4 추가
+  · 인쇄 / PDF 저장 버튼 + @media print 스타일 — 툴바·관련 데모 바를 숨긴 깔끔한 감사용 PDF
+  · Related Open-Source Demos 바닥글 — 6개 공개 데모 상호 링크
+  · 모발일(≤480px) 레이아웃 보정
 
 사용 예:
     python3 scripts/run_control_tests.py
@@ -43,6 +48,33 @@ REQUIRED_COLUMNS = [
     "amount_krw", "prepared_by", "approved_by", "posted_by",
     "approval_level", "evidence_attached",
 ]
+
+DEMO_BASE = "https://leeyoungjin-git.github.io/"
+SISTER_DEMOS = [
+    ("g2b-b2b-kpi-template", "G2B·B2B KPI Dashboard", "주간 KPI·실적 대시보드 템플릿"),
+    ("icfr-control-tester", "ICFR Control Tester", "전표 이상치·SoD 내부통제 테스트"),
+    ("cognitive-ledger", "Cognitive Ledger", "의사결정 감사로그·인지편향 분석"),
+    ("personal-stress-engine", "Personal Stress Engine", "금리·환율·물가 → 현금흐름 스트레스 테스트"),
+    ("saksin-motion-diff", "Sākṣin Motion Diff", "프라이버시 우선 모션 델타 라이브러리"),
+    ("yoga-pose-check-poc", "Yoga Pose Check PoC", "온디바이스 요가 자세 각도 PoC"),
+]
+
+
+def related_demos_nav(current: str) -> str:
+    """모든 공개 데모가 공유하는 'Related Open-Source Demos' 바닥글."""
+    items = []
+    for slug, name, desc in SISTER_DEMOS:
+        cur = ' aria-current="page"' if slug == current else ""
+        items.append(
+            f'<li><a href="{DEMO_BASE}{slug}/"{cur} title="{html.escape(desc)}">{html.escape(name)}</a></li>'
+        )
+    return (
+        '<nav class="related-demos" aria-label="Related Open-Source Demos">\n'
+        '    <p class="rd-title">Related Open-Source Demos</p>\n'
+        '    <p class="rd-sub">같은 시리즈의 다른 오픈소스 데모 6종 — 모두 표준 라이브러리만 쓰는 무의존(zero-dependency) 데모입니다.</p>\n'
+        '    <ul class="rd-list">' + "".join(items) + '</ul>\n'
+        '  </nav>'
+    )
 
 # 승인 한도 정책 (샘플 데모용 설정 — 실제 회사 정책으로 교체)
 #   LEVEL 1: 500만 원 미만 / LEVEL 2: 5,000만 미만(=500만~2,000만 미만) / LEVEL 3: 2,000만 원 이상
@@ -391,6 +423,16 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
 .sev-row .cnt{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}
 .sev-row small{color:#667085;font-size:11.5px}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.related-demos{margin:4px 0 0;padding:14px 16px;border:1px solid #e4e7ec;border-radius:14px;background:#fff}
+.related-demos .rd-title{margin:0;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#667085}
+.related-demos .rd-sub{margin:4px 0 10px;font-size:12px;color:#667085}
+.related-demos .rd-list{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.related-demos a{display:inline-block;text-decoration:none;color:#344054;border:1px solid #e4e7ec;border-radius:999px;padding:5px 11px;font-size:12px;font-weight:600;line-height:1.35}
+.related-demos a:hover{border-color:#475467;color:#101828}
+.related-demos a[aria-current="page"]{background:#101828;border-color:#101828;color:#fff}
+@media (max-width:480px){.top h1{font-size:22px}.panel{padding:16px 14px}.card .value{font-size:21px}.dropzone{margin-left:0;width:100%;flex-wrap:wrap}}
+@media (max-width:420px){.related-demos{padding:12px}.related-demos .rd-sub{font-size:11.5px}.related-demos a{font-size:11.5px;padding:4px 9px}}
+@media print{body{background:#fff}.top{background:#fff;color:#101828;padding:14px 0 10px;border-bottom:2px solid #101828}.top .eyebrow,.top .sub{color:#475467}.toolbar,.related-demos{display:none!important}.panel,.card{box-shadow:none;border-color:#98a2b3;break-inside:avoid}main{padding:12px 0}.table-wrap{overflow:visible}}
 """
 
 REPORT_JS = r"""
@@ -769,6 +811,10 @@ REPORT_JS = r"""
     setStatus("샘플 전표로 되돌렸습니다.", "");
   });
 
+  // 인쇄 / PDF 저장 (v0.4) — @media print 에서 툴바·관련 데모 바를 숨긴다
+  var printBtn = $("printBtn");
+  if (printBtn) printBtn.addEventListener("click", function () { window.print(); });
+
   state.data = runAll(initialRows);
   render();
   setStatus("샘플 데이터 표시 중 — 같은 컬럼의 전표 CSV를 선택하거나 끌어다 놓으면 5개 통제 규칙을 브라우저에서 바로 실행합니다.", "");
@@ -900,7 +946,7 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
 <body>
 <header class="top">
   <div class="wrap">
-    <p class="eyebrow">ICFR · Internal Control over Financial Reporting — Demo · v0.3</p>
+    <p class="eyebrow">ICFR · Internal Control over Financial Reporting — Demo · v0.4</p>
     <h1>ICFR 내부통제 전표 이상치·SoD 점검 리포트 <span class="tag">샘플 데이터</span></h1>
     <p class="sub" id="subline">대상 기간 {esc(data['date_from'])} ~ {esc(data['date_to'])} · 전표 {data['total_entries']}건 전수 테스트 · 규칙 {len(RULES)}종 · <span class="tag">{esc(dataset_label)}</span></p>
   </div>
@@ -922,6 +968,7 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
         <span>전표 CSV를 여기로 끌어다 놓거나</span>
         <button type="button" class="btn" id="csvPickBtn">CSV 파일 선택</button>
         <button type="button" class="btn ghost" id="resetBtn">샘플로 되돌리기</button>
+        <button type="button" class="btn ghost" id="printBtn">인쇄 / PDF 저장</button>
         <input type="file" id="csvInput" class="sr-only" accept=".csv,text/csv" aria-label="전표 CSV 파일 선택">
       </div>
     </div>
@@ -953,8 +1000,9 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
     </ul>
     <p class="note">임계값·공휴일 목록·증빙 기준은 데모용 설정이며, 실제 적용 시 회사 정책·공휴일 데이터로 교체해야 합니다. CSV 파일 선택 기능은 브라우저 안에서만 동작하며 어디로도 파일을 보내지 않습니다.</p>
   </section>
+  {related_demos_nav("icfr-control-tester")}
   <footer>
-    <p>이 리포트는 <code>scripts/run_control_tests.py</code> 가 <code>data/sample_journal.csv</code> 로부터 자동 생성했습니다(표준 라이브러리만 사용). 데이터는 합성 샘플이며 실존 회사·거래·개인 정보를 포함하지 않습니다.</p>
+    <p>이 리포트는 <code>scripts/run_control_tests.py</code> 가 <code>data/sample_journal.csv</code> 로부터 자동 생성했습니다(표준 라이브러리만 사용). 데이터는 합성 샘플이며 실존 회사·거래·개인 정보를 포함하지 않습니다. <strong>인쇄 / PDF 저장</strong> 버튼으로 브라우저 인쇄 대화상자에서 감사 제출용 PDF로 내보낼 수 있습니다.</p>
   </footer>
 </main>
 <script id="initialJournal" type="application/json">{payload}</script>

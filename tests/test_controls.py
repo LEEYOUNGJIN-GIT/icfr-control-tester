@@ -233,6 +233,16 @@ class TestRenderHtml(unittest.TestCase):
         self.assertNotIn("</script><img", doc)
         self.assertIn("<\\/script>", doc)
 
+    def test_v04_print_pdf_and_related_demos(self):
+        for needle in ('id="printBtn"', "window.print()", "@media print",
+                       "related-demos", "Related Open-Source Demos"):
+            self.assertIn(needle, self.doc)
+        self.assertIn('href="https://leeyoungjin-git.github.io/icfr-control-tester/" aria-current="page"',
+                      self.doc)
+        for slug in ("g2b-b2b-kpi-template", "cognitive-ledger", "personal-stress-engine",
+                     "saksin-motion-diff", "yoga-pose-check-poc"):
+            self.assertIn(f"https://leeyoungjin-git.github.io/{slug}/", self.doc)
+
 
 class TestCLI(unittest.TestCase):
     def test_end_to_end(self):

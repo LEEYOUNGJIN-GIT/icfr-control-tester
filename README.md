@@ -17,7 +17,22 @@
 | **통제 필터 칩** | `ALL` / `CT-01`~`CT-05` 칩으로 선택한 통제의 예외 상세만 표시 |
 | **심각도 분포 도넛** | 규칙별 심각도(높음 3 · 중간 1 · 낮음 1)를 인라인 SVG 도넛 + 범례로 표시 |
 | **전표 CSV 업로드 (브라우저 내 실행)** | 같은 컬럼의 전표 CSV를 고르거나 드롭하면 5개 통제 규칙을 JavaScript로 재실행 (서버 전송 0) |
-| **테스트** | `python3 -m unittest discover -s tests` — 22개 테스트 (5개 규칙 예외 탐지 · 파싱 오류 · HTML 렌더) |
+| **테스트** | `python3 -m unittest discover -s tests` — 23개 테스트 (5개 규칙 예외 탐지 · 파싱 오류 · HTML 렌더 · v0.4 인쇄/관련 데모) |
+
+### v0.4 — 인쇄 / PDF 저장 + Related Open-Source Demos
+
+| 기능 | 설명 |
+|---|---|
+| **인쇄 / PDF 저장 버튼** | 툴바의 `인쇄 / PDF 저장` 버튼이 브라우저 인쇄 대화상자를 엽니다. `@media print` 에서 툴바·관련 데모 바를 숨겨 감사 제출용 PDF 보고서를 1클릭으로 뽑을 수 있습니다 |
+| **Related Open-Source Demos 바닥글** | 같은 시리즈의 공개 데모 6종 상호 링크 (현재 페이지는 `aria-current` 로 표시) |
+| **모바일 보정** | ≤480px 폭에서 툴바·드롭존이 줄바꿈되고 제목·카드 크기를 조정해 가로 스크롤이 없습니다 |
+
+**빠른 시작** — 표준 라이브러리만 사용, 설치할 것 없음:
+
+```bash
+python3 scripts/run_control_tests.py               # data/sample_journal.csv → docs/index.html
+python3 -m unittest discover -s tests              # 23개 테스트
+```
 
 ---
 
@@ -143,7 +158,22 @@ icfr-control-tester/
 | ERP 연동 | SAP·더존 등에서 전표 추출 CSV를 그대로 `--input` 으로 투입 |
 | 예외 워크플로 | 예외 전표별 담당자·조치상태·재검토일 추적 (`exceptions.csv`) |
 | 표본·전수 모드 | 대용량은 표본 추출(MUS 등) 옵션 추가 |
-| 리포트 확장 | PDF 인쇄용 스타일, 통제별 추이 비교, 전기 대비 신규 예외 강조 |
+| 리포트 확장 | PDF 인쇄용 스타일(v0.4 내장), 통제별 추이 비교, 전기 대비 신규 예외 강조 |
+
+---
+
+## 관련 오픈소스 데모 (Related Open-Source Demos)
+
+같은 시리즈의 무의존(zero-dependency) 공개 데모 6종입니다 — 모두 GitHub Pages에서 바로 열립니다.
+
+| 데모 | 한 줄 소개 |
+|---|---|
+| [G2B·B2B KPI Dashboard](https://leeyoungjin-git.github.io/g2b-b2b-kpi-template/) | 주간 KPI·실적 대시보드 템플릿 |
+| **ICFR Control Tester** (이 저장소) | 전표 이상치·SoD 내부통제 테스트 |
+| [Cognitive Ledger](https://leeyoungjin-git.github.io/cognitive-ledger/) | 의사결정 감사로그·인지편향 분석 |
+| [Personal Stress Engine](https://leeyoungjin-git.github.io/personal-stress-engine/) | 금리·환율·물가 → 현금흐름 스트레스 테스트 |
+| [Sākṣin Motion Diff](https://leeyoungjin-git.github.io/saksin-motion-diff/) | 프라이버시 우선 모션 델타 라이브러리 |
+| [Yoga Pose Check PoC](https://leeyoungjin-git.github.io/yoga-pose-check-poc/) | 온디바이스 요가 자세 각도 PoC |
 
 ---
 
