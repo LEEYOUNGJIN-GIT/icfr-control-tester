@@ -10,6 +10,15 @@
 **라이브 데모** → <https://leeyoungjin-git.github.io/icfr-control-tester/>
 *(GitHub Pages — `main` 브랜치 `/docs` 폴더에서 자동 배포. `python3 scripts/run_control_tests.py` 로 `docs/index.html` 을 다시 만들고 커밋하면 사이트에 반영됩니다.)*
 
+### v0.3 — 브라우저에서 바로 돌리는 통제 테스트
+
+| 기능 | 설명 |
+|---|---|
+| **통제 필터 칩** | `ALL` / `CT-01`~`CT-05` 칩으로 선택한 통제의 예외 상세만 표시 |
+| **심각도 분포 도넛** | 규칙별 심각도(높음 3 · 중간 1 · 낮음 1)를 인라인 SVG 도넛 + 범례로 표시 |
+| **전표 CSV 업로드 (브라우저 내 실행)** | 같은 컬럼의 전표 CSV를 고르거나 드롭하면 5개 통제 규칙을 JavaScript로 재실행 (서버 전송 0) |
+| **테스트** | `python3 -m unittest discover -s tests` — 22개 테스트 (5개 규칙 예외 탐지 · 파싱 오류 · HTML 렌더) |
+
 ---
 
 ## 무엇을 보여 주나요?

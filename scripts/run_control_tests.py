@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
-"""ICFR·내부통제 전표 이상치 자동 점검 데모 (표준 라이브러리만 사용).
+"""ICFR·내부통제 전표 이상치 자동 점검 데모 (표준 라이브러리만 사용) — v0.3.
 
 `data/sample_journal.csv` (합성 샘플)에 5개 통제 테스트를 수행하고,
 터미널 요약과 함께 `docs/index.html` 예외 리포트를 생성한다.
 
 통제 테스트
-  CT-01 직무분리(SoD) 위반       — 작성자·승인자·전기자 중복
-  CT-02 주말·공휴일 전기          — 비영업일에 전기된 전표
-  CT-03 중복 전표(중복 매입)      — 거래처·금액·전기일 동일 조합
-  CT-04 승인 한도 우회            — 승인 단계 부족 / 임계값 직전(90% 이상) 금액
-  CT-05 증빙 미첨부               — 10만 원 이상 전표의 증빙 N
+  CT-01 직무분리(SoD) 위반       — 작성자·승인자·전기자 중복            (심각도 높음)
+  CT-02 주말·공휴일 전기          — 비영업일에 전기된 전표               (심각도 낮음)
+  CT-03 중복 전표(중복 매입)      — 거래처·금액·전기일 동일 조합         (심각도 높음)
+  CT-04 승인 한도 우회            — 승인 단계 부족 / 임계값 직전 금액     (심각도 높음)
+  CT-05 증빙 미첨부               — 10만 원 이상 전표의 증빙 N           (심각도 중간)
+
+v0.3 추가 (HTML 리포트)
+  · 통제 필터 칩(ALL / CT-01~CT-05) — 선택한 통제의 예외 상세만 표시
+  · 심각도(높음/중간/낮음) 인라인 SVG 도넛 + 범례
+  · 브라우저 내 전표 CSV 업로드 — 5개 통제 규칙을 JavaScript로 그 자리에서 실행
 
 사용 예:
     python3 scripts/run_control_tests.py
@@ -20,6 +25,8 @@ from __future__ import annotations
 import argparse
 import csv
 import html
+import json
+import math
 import sys
 from collections import defaultdict
 from datetime import date
@@ -54,36 +61,45 @@ KR_PUBLIC_HOLIDAYS = {
     "2026-12-25": "성탄절",
 }
 
+SEVERITY_ORDER = ["high", "medium", "low"]
+SEVERITY_LABEL = {"high": "높음", "medium": "중간", "low": "낮음"}
+SEVERITY_COLOR = {"high": "#b42318", "medium": "#f79009", "low": "#2f5df5"}
+
 RULES = [
     {
         "id": "CT-01",
         "name": "직무분리(SoD) 위반",
         "description": "전표 작성자·승인자·전기자 중 둘 이상이 같은 사람인지 검사",
         "logic": "prepared_by = approved_by 또는 approved_by = posted_by 또는 prepared_by = posted_by",
+        "severity": "high",
     },
     {
         "id": "CT-02",
         "name": "주말·공휴일 전기",
         "description": "토·일요일 또는 공휴일에 전기된 전표 검사",
         "logic": "posting_date.weekday() ∈ {토, 일} 또는 공휴일 목록",
+        "severity": "low",
     },
     {
         "id": "CT-03",
         "name": "중복 전표(중복 매입)",
         "description": "거래처·금액·전기일이 모두 같은 전표가 2건 이상인지 검사",
         "logic": "(vendor_id, amount_krw, posting_date) 그룹 크기 ≥ 2",
+        "severity": "high",
     },
     {
         "id": "CT-04",
         "name": "승인 한도 우회",
         "description": "금액 대비 승인 단계가 부족하거나, 승인 임계값의 90% 이상~미만 구간에 걸린 전표 검사",
         "logic": "required_level > approval_level 또는 threshold × 0.9 ≤ amount < threshold",
+        "severity": "high",
     },
     {
         "id": "CT-05",
         "name": "증빙 미첨부",
         "description": "10만 원 이상 전표 중 증빙 첨부가 N인 전표 검사",
         "logic": "evidence_attached = 'N' and amount_krw ≥ 100,000",
+        "severity": "medium",
     },
 ]
 RULE_BY_ID = {r["id"]: r for r in RULES}
@@ -130,6 +146,8 @@ def load_journal(path: Path) -> list[dict]:
                     raise TestError(
                         f"{path.name} {line_no}행: posting_date 형식(YYYY-MM-DD) 오류: {row['posting_date']!r}"
                     ) from exc
+                # JS getUTCDay 기준(일=0, 토=6)으로도 보관 — 브라우저 재실행 로직과 동일하게 맞춘다
+                row["_weekday"] = (row["_date"].weekday() + 1) % 7
                 rows.append(row)
     except OSError as exc:
         raise TestError(f"CSV를 읽을 수 없습니다: {path} ({exc})") from exc
@@ -239,6 +257,15 @@ def test_missing_evidence(rows: list[dict]) -> list[dict]:
     return out
 
 
+def severity_counts(results: dict[str, list[dict]]) -> dict[str, int]:
+    """규칙별 심각도(rule["severity"])로 예외 건수를 묶는다."""
+    counts = {k: 0 for k in SEVERITY_ORDER}
+    for rid, excs in results.items():
+        sev = RULE_BY_ID[rid]["severity"]
+        counts[sev] += len(excs)
+    return counts
+
+
 def run_all_tests(rows: list[dict]) -> dict:
     results = {
         "CT-01": test_sod(rows),
@@ -261,6 +288,7 @@ def run_all_tests(rows: list[dict]) -> dict:
         "exception_rate": (len(flagged_entries) / len(rows) * 100) if rows else 0.0,
         "date_from": min(r["posting_date"] for r in rows),
         "date_to": max(r["posting_date"] for r in rows),
+        "severity_counts": severity_counts(results),
     }
 
 
@@ -280,6 +308,9 @@ def print_summary(data: dict, input_path: Path) -> None:
         excs = data["results"][rule["id"]]
         flag = "⚠ 예외" if excs else "✓ 이상 없음"
         print(f"  {rule['id']} {rule['name']:<18} 예외 {len(excs):>2}건   {flag}")
+
+    sc = data["severity_counts"]
+    print("\n[심각도 분포] " + " · ".join(f"{SEVERITY_LABEL[k]} {sc[k]}건" for k in SEVERITY_ORDER))
 
     print("\n[예외 상세]")
     for rule in RULES:
@@ -331,12 +362,417 @@ td.nowrap{white-space:nowrap}
 .pill{display:inline-block;padding:1px 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
 .pill.bad{background:#fdecea;color:#b42318}
 .pill.good{background:#e7f6ee;color:#067647}
+.sev{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.sev.high{background:#fdecea;color:#b42318}
+.sev.medium{background:#fef4e6;color:#b54708}
+.sev.low{background:#eef2ff;color:#3538cd}
 .rule-block{margin-top:14px}
 .rule-block h3{margin:0 0 6px;font-size:13px;color:#3538cd}
 .rule-block .logic{margin:0 0 8px;font-size:12px;color:#667085}
 .note{margin:10px 0 0;font-size:12px;color:#667085}
 footer{color:#667085;font-size:12px}
 code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.chip{border:1px solid #d0d5dd;background:#fff;color:#344054;border-radius:999px;padding:5px 13px;font-size:12.5px;font-weight:600;cursor:pointer}
+.chip:hover{border-color:#4f46e5;color:#4f46e5}
+.chip.active{background:#4f46e5;border-color:#4f46e5;color:#fff}
+.dropzone{margin-left:auto;display:flex;align-items:center;gap:8px;border:1.5px dashed #98a2b3;border-radius:12px;padding:6px 12px;font-size:12.5px;color:#475467;background:#f8faff;transition:background .15s,border-color .15s}
+.dropzone.drag{border-color:#4f46e5;background:#eef2ff}
+.btn{border:1px solid #4f46e5;background:#4f46e5;color:#fff;border-radius:8px;padding:6px 12px;font-size:12.5px;font-weight:600;cursor:pointer}
+.btn.ghost{background:#fff;color:#344054;border-color:#d0d5dd}
+.status{margin:8px 0 0;font-size:12px;color:#667085}
+.status.err{color:#b42318;font-weight:600}
+.status.ok{color:#067647;font-weight:600}
+.sev-wrap{display:grid;grid-template-columns:220px 1fr;gap:18px;align-items:center}
+@media (max-width:720px){.sev-wrap{grid-template-columns:1fr}}
+.sev-legend{display:flex;flex-direction:column;gap:8px}
+.sev-row{display:flex;align-items:center;gap:8px;font-size:13px}
+.sev-dot{width:12px;height:12px;border-radius:50%;flex:none}
+.sev-row .cnt{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}
+.sev-row small{color:#667085;font-size:11.5px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+"""
+
+REPORT_JS = r"""
+(function () {
+  "use strict";
+  var REQUIRED = ["entry_id","posting_date","period","je_type","account_code","account_name","cost_center",
+    "vendor_id","vendor_name","description","amount_krw","prepared_by","approved_by","posted_by",
+    "approval_level","evidence_attached"];
+  var RULES = __RULES_JSON__;
+  var THRESHOLDS = __THRESHOLDS_JSON__;
+  var NEAR = __NEAR_JSON__, EVIDENCE_MIN = __EVIDENCE_MIN_JSON__;
+  var HOLIDAYS = __HOLIDAYS_JSON__;
+  var SEV_ORDER = ["high", "medium", "low"];
+  var SEV_LABEL = {high: "높음", medium: "중간", low: "낮음"};
+  var SEV_COLOR = {high: "#b42318", medium: "#f79009", low: "#2f5df5"};
+
+  var initialRows = JSON.parse(document.getElementById("initialJournal").textContent);
+  var state = { rows: initialRows, rule: "all", dataset: "샘플(합성) 데이터", data: null };
+
+  function esc(v) {
+    return String(v).replace(/[&<>"']/g, function (c) {
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function fmt(n) { return Math.round(n).toLocaleString("ko-KR"); }
+  function ruleById(id) {
+    for (var i = 0; i < RULES.length; i++) if (RULES[i].id === id) return RULES[i];
+    return null;
+  }
+  function sevOf(id) { var r = ruleById(id); return r ? r.severity : "low"; }
+
+  // ---------- CSV 파서 ----------
+  function parseCsv(text) {
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    var rows = [], row = [], field = "", inQ = false, i = 0, c;
+    while (i < text.length) {
+      c = text[i];
+      if (inQ) {
+        if (c === '"') {
+          if (text[i + 1] === '"') { field += '"'; i += 2; continue; }
+          inQ = false; i++; continue;
+        }
+        field += c; i++; continue;
+      }
+      if (c === '"') { inQ = true; i++; continue; }
+      if (c === ",") { row.push(field); field = ""; i++; continue; }
+      if (c === "\r") { i++; continue; }
+      if (c === "\n") { row.push(field); rows.push(row); row = []; field = ""; i++; continue; }
+      field += c; i++;
+    }
+    if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row); }
+    return rows.filter(function (r) { return r.length > 1 || (r.length === 1 && r[0].trim() !== ""); });
+  }
+
+  function parseIsoDate(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (!m) return null;
+    var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    if (d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) return null;
+    return d;
+  }
+
+  function rowsFromCsv(text) {
+    var table = parseCsv(text);
+    if (table.length < 2) throw new Error("CSV에 헤더와 데이터 행이 필요합니다.");
+    var header = table[0].map(function (h) { return h.trim(); });
+    var missing = REQUIRED.filter(function (c) { return header.indexOf(c) === -1; });
+    if (missing.length) throw new Error("필수 컬럼 누락: " + missing.join(", "));
+    var idx = {};
+    REQUIRED.forEach(function (c) { idx[c] = header.indexOf(c); });
+    var out = [];
+    for (var r = 1; r < table.length; r++) {
+      var raw = table[r];
+      var eid = (raw[idx.entry_id] || "").trim();
+      if (!eid) continue;
+      var row = {};
+      REQUIRED.forEach(function (c) { row[c] = (raw[idx[c]] || "").trim(); });
+      var amt = Number(row.amount_krw.replace(/,/g, ""));
+      if (row.amount_krw === "" || !isFinite(amt)) throw new Error((r + 1) + "행 amount_krw 가 숫자가 아닙니다: " + row.amount_krw);
+      row.amount_krw = Math.round(amt);
+      var lvl = Number(row.approval_level);
+      if (row.approval_level === "" || !isFinite(lvl) || Math.floor(lvl) !== lvl) {
+        throw new Error((r + 1) + "행 approval_level 이 정수가 아닙니다: " + row.approval_level);
+      }
+      row.approval_level = lvl;
+      var d = parseIsoDate(row.posting_date);
+      if (!d) throw new Error((r + 1) + "행 posting_date 형식(YYYY-MM-DD) 오류: " + row.posting_date);
+      row._weekday = d.getUTCDay();   // 0=일요일, 6=토요일
+      out.push(row);
+    }
+    if (!out.length) throw new Error("CSV에 전표 데이터가 없습니다.");
+    return out;
+  }
+
+  // ---------- 5개 통제 규칙 (Python 과 동일 로직) ----------
+  function mkExc(row, ruleId, detail) {
+    var rule = ruleById(ruleId);
+    return {
+      rule_id: ruleId, rule_name: rule ? rule.name : ruleId, entry_id: row.entry_id,
+      posting_date: row.posting_date,
+      account: row.account_code + " " + row.account_name, cost_center: row.cost_center,
+      vendor: row.vendor_id + " " + row.vendor_name, description: row.description,
+      amount_krw: row.amount_krw, prepared_by: row.prepared_by, approved_by: row.approved_by,
+      posted_by: row.posted_by, detail: detail
+    };
+  }
+
+  function testSod(rows) {
+    var out = [];
+    rows.forEach(function (r) {
+      var pairs = [];
+      if (r.prepared_by && r.prepared_by === r.approved_by) pairs.push("작성자=승인자(" + r.prepared_by + ")");
+      if (r.approved_by && r.approved_by === r.posted_by) pairs.push("승인자=전기자(" + r.approved_by + ")");
+      if (r.prepared_by && r.prepared_by === r.posted_by) pairs.push("작성자=전기자(" + r.prepared_by + ")");
+      if (pairs.length) out.push(mkExc(r, "CT-01", "동일인 중복: " + pairs.join(", ")));
+    });
+    return out;
+  }
+
+  function testWeekendHoliday(rows) {
+    var out = [];
+    rows.forEach(function (r) {
+      // JS getUTCDay: 0=일, 6=토 / Python weekday: 5=토, 6=일
+      if (r._weekday === 6) out.push(mkExc(r, "CT-02", "토요일 전기(" + r.posting_date + ")"));
+      else if (r._weekday === 0) out.push(mkExc(r, "CT-02", "일요일 전기(" + r.posting_date + ")"));
+      else if (Object.prototype.hasOwnProperty.call(HOLIDAYS, r.posting_date)) {
+        out.push(mkExc(r, "CT-02", "공휴일 전기(" + r.posting_date + " " + HOLIDAYS[r.posting_date] + ")"));
+      }
+    });
+    return out;
+  }
+
+  function testDuplicates(rows) {
+    var groups = {}, keys = [];
+    rows.forEach(function (r) {
+      var k = r.vendor_id + "\u0001" + r.amount_krw + "\u0001" + r.posting_date;
+      if (!groups[k]) { groups[k] = []; keys.push(k); }
+      groups[k].push(r);
+    });
+    keys.sort(function (a, b) {
+      var pa = a.split("\u0001"), pb = b.split("\u0001");
+      return pa[2] < pb[2] ? -1 : (pa[2] > pb[2] ? 1 : 0);
+    });
+    var out = [];
+    keys.forEach(function (k) {
+      var members = groups[k];
+      if (members.length < 2) return;
+      members.sort(function (a, b) { return a.entry_id < b.entry_id ? -1 : (a.entry_id > b.entry_id ? 1 : 0); });
+      var ids = members.map(function (m) { return m.entry_id; });
+      var p = k.split("\u0001");
+      var detail = "동일 조합 " + members.length + "건: " + ids.join(", ") + " (" + p[0] + ", " + fmt(+p[1]) + "원, " + p[2] + ")";
+      members.forEach(function (m) { out.push(mkExc(m, "CT-03", detail)); });
+    });
+    return out;
+  }
+
+  function requiredLevel(amount) {
+    var level = 1;
+    THRESHOLDS.forEach(function (t) { if (amount >= t[0]) level = Math.max(level, t[1]); });
+    return level;
+  }
+
+  function testApprovalLimit(rows) {
+    var out = [];
+    rows.forEach(function (r) {
+      var amount = r.amount_krw, notes = [], needed = requiredLevel(amount);
+      if (r.approval_level < needed) {
+        notes.push("승인 단계 부족: " + fmt(amount) + "원은 LEVEL " + needed + " 이상 필요, 실제 LEVEL " + r.approval_level);
+      }
+      THRESHOLDS.forEach(function (t) {
+        var lo = Math.floor(t[0] * NEAR);
+        if (lo <= amount && amount < t[0]) {
+          var ratio = amount / t[0] * 100;
+          notes.push("한도 직전 구간: " + t[2] + " 임계값 " + fmt(t[0]) + "원의 " + ratio.toFixed(1) + "% — 분할 승인 여부 확인");
+        }
+      });
+      if (notes.length) out.push(mkExc(r, "CT-04", notes.join(" / ")));
+    });
+    return out;
+  }
+
+  function testMissingEvidence(rows) {
+    var out = [];
+    rows.forEach(function (r) {
+      if (String(r.evidence_attached).toUpperCase() === "N" && r.amount_krw >= EVIDENCE_MIN) {
+        out.push(mkExc(r, "CT-05", "증빙 미첨부 (금액 " + fmt(r.amount_krw) + "원 ≥ 기준 " + fmt(EVIDENCE_MIN) + "원)"));
+      }
+    });
+    return out;
+  }
+
+  function runAll(rows) {
+    var results = {
+      "CT-01": testSod(rows), "CT-02": testWeekendHoliday(rows), "CT-03": testDuplicates(rows),
+      "CT-04": testApprovalLimit(rows), "CT-05": testMissingEvidence(rows)
+    };
+    var allExc = [], flagged = {}, totalAmount = 0, flaggedAmount = 0;
+    RULES.forEach(function (rule) {
+      results[rule.id].forEach(function (e) { allExc.push(e); flagged[e.entry_id] = true; });
+    });
+    rows.forEach(function (r) {
+      totalAmount += r.amount_krw;
+      if (flagged[r.entry_id]) flaggedAmount += r.amount_krw;
+    });
+    var flaggedCount = Object.keys(flagged).length;
+    var sev = {high: 0, medium: 0, low: 0};
+    RULES.forEach(function (rule) { sev[rule.severity] += results[rule.id].length; });
+    var dates = rows.map(function (r) { return r.posting_date; }).sort();
+    return {
+      results: results, total_entries: rows.length, total_amount: totalAmount,
+      exception_count: allExc.length, flagged_entries: flaggedCount, flagged_amount: flaggedAmount,
+      exception_rate: rows.length ? flaggedCount / rows.length * 100 : 0,
+      date_from: dates[0], date_to: dates[dates.length - 1], severity_counts: sev
+    };
+  }
+
+  // ---------- severity donut SVG ----------
+  function svgDonut(counts) {
+    var size = 200, cx = 100, cy = 100, r = 70, sw = 26;
+    var C = 2 * Math.PI * r;
+    var total = counts.high + counts.medium + counts.low;
+    var out = ['<svg viewBox="0 0 ' + size + " " + size + '" width="200" height="200" role="img" ' +
+      'aria-label="심각도 분포 도넛 차트" xmlns="http://www.w3.org/2000/svg">'];
+    out.push('<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#f2f4f7" stroke-width="' + sw + '"/>');
+    var offset = 0;
+    SEV_ORDER.forEach(function (key) {
+      var v = counts[key] || 0;
+      if (!v || !total) return;
+      var frac = v / total;
+      var dash = C * frac;
+      out.push('<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + SEV_COLOR[key] +
+        '" stroke-width="' + sw + '" stroke-dasharray="' + dash.toFixed(2) + " " + (C - dash).toFixed(2) +
+        '" stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 ' + cx + " " + cy + ')"/>');
+      offset += dash;
+    });
+    out.push('<text x="' + cx + '" y="' + (cy + 2) + '" text-anchor="middle" font-size="30" font-weight="800" fill="#101828">' + total + "</text>");
+    out.push('<text x="' + cx + '" y="' + (cy + 22) + '" text-anchor="middle" font-size="11.5" fill="#667085">예외 건수</text>');
+    out.push("</svg>");
+    return out.join("");
+  }
+
+  // ---------- 렌더 ----------
+  var $ = function (id) { return document.getElementById(id); };
+
+  function render() {
+    var rows = state.rows, data = state.data;
+    var sc = data.severity_counts;
+
+    $("subline").innerHTML = "대상 기간 " + esc(data.date_from) + " ~ " + esc(data.date_to) +
+      " · 전표 " + data.total_entries + "건 전수 테스트 · 규칙 " + RULES.length + "종 · <span class=\"tag\">" + esc(state.dataset) + "</span>";
+
+    $("cards").innerHTML =
+      '<div class="card"><p class="label">테스트 모집단</p><p class="value">' + data.total_entries +
+        '건</p><p class="sub">' + esc(data.date_from) + " ~ " + esc(data.date_to) + "</p></div>" +
+      '<div class="card"><p class="label">적용 통제 테스트</p><p class="value">' + RULES.length +
+        '개</p><p class="sub">전수 검사(full population)</p></div>' +
+      '<div class="card' + (data.flagged_entries ? " alert" : "") + '"><p class="label">예외 전표(고유)</p><p class="value">' +
+        data.flagged_entries + '건</p><p class="sub">예외율 ' + data.exception_rate.toFixed(1) + "%</p></div>" +
+      '<div class="card"><p class="label">예외 발생 건수</p><p class="value">' + data.exception_count +
+        '건</p><p class="sub">규칙별 합산(중복 포함)</p></div>' +
+      '<div class="card"><p class="label">예외 금액</p><p class="value">' + fmt(data.flagged_amount) +
+        '원</p><p class="sub">전체 ' + fmt(data.total_amount) + "원</p></div>";
+
+    $("severityDonut").innerHTML = svgDonut(sc);
+    var legend = SEV_ORDER.map(function (key) {
+      var rules = RULES.filter(function (r) { return r.severity === key; })
+        .map(function (r) { return r.id; }).join(" · ");
+      return '<div class="sev-row"><span class="sev-dot" style="background:' + SEV_COLOR[key] + '"></span>' +
+        '<span><strong>' + SEV_LABEL[key] + '</strong> <small>' + rules + '</small></span>' +
+        '<span class="cnt">' + (sc[key] || 0) + "건</span></div>";
+    }).join("");
+    $("severityLegend").innerHTML = legend;
+
+    // 통제 필터 칩
+    var chips = '<button type="button" class="chip' + (state.rule === "all" ? " active" : "") + '" data-rule="all">ALL (' + data.exception_count + ")</button>";
+    RULES.forEach(function (r) {
+      chips += '<button type="button" class="chip' + (state.rule === r.id ? " active" : "") + '" data-rule="' + r.id + '">' +
+        r.id + " (" + data.results[r.id].length + ")</button>";
+    });
+    $("ruleChips").innerHTML = chips;
+
+    // 통제별 매트릭스
+    $("matrixBody").innerHTML = RULES.map(function (rule) {
+      var excs = data.results[rule.id];
+      var status = excs.length ? '<span class="pill bad">예외 있음</span>' : '<span class="pill good">이상 없음</span>';
+      return "<tr><td class='nowrap'><strong>" + rule.id + "</strong></td>" +
+        "<td><strong>" + esc(rule.name) + "</strong><br><span style='color:#667085;font-size:12px'>" + esc(rule.description) + "</span></td>" +
+        "<td><code>" + esc(rule.logic) + "</code></td>" +
+        "<td><span class='sev " + rule.severity + "'>" + SEV_LABEL[rule.severity] + "</span></td>" +
+        "<td class='amount'>" + excs.length + "</td><td>" + status + "</td></tr>";
+    }).join("");
+
+    // 예외 상세 블록 (필터 적용)
+    var blocks = [];
+    RULES.forEach(function (rule) {
+      if (state.rule !== "all" && state.rule !== rule.id) return;
+      var excs = data.results[rule.id];
+      if (!excs.length) return;
+      var rowsHtml = excs.map(function (e) {
+        return "<tr><td class='nowrap'><strong>" + esc(e.entry_id) + "</strong></td>" +
+          "<td class='nowrap'>" + esc(e.posting_date) + "</td>" +
+          "<td><span class='sev " + sevOf(e.rule_id) + "'>" + SEV_LABEL[sevOf(e.rule_id)] + "</span></td>" +
+          "<td>" + esc(e.account) + "</td><td>" + esc(e.vendor) + "</td>" +
+          "<td class='amount'>" + fmt(e.amount_krw) + "원</td><td>" + esc(e.description) + "</td>" +
+          "<td class='nowrap'>" + esc(e.prepared_by) + " / " + esc(e.approved_by) + " / " + esc(e.posted_by) + "</td>" +
+          "<td>" + esc(e.detail) + "</td></tr>";
+      }).join("");
+      blocks.push("<div class='rule-block' data-rule='" + rule.id + "'>" +
+        "<h3>" + rule.id + " · " + esc(rule.name) + " — " + excs.length + "건</h3>" +
+        "<p class='logic'>" + esc(rule.description) + " (" + esc(rule.logic) + ")</p>" +
+        "<div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>심각도</th><th>계정</th><th>거래처</th>" +
+        "<th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody>" +
+        rowsHtml + "</tbody></table></div></div>");
+    });
+    $("excBlocks").innerHTML = blocks.length ? blocks.join("") : "<p class='note'>표시할 예외가 없습니다.</p>";
+  }
+
+  // ---------- 이벤트 ----------
+  $("ruleChips").addEventListener("click", function (ev) {
+    var btn = ev.target.closest ? ev.target.closest("button.chip") : null;
+    if (!btn) return;
+    state.rule = btn.getAttribute("data-rule") || "all";
+    render();
+  });
+
+  function setStatus(msg, cls) {
+    var el = $("csvStatus");
+    el.textContent = msg;
+    el.className = "status" + (cls ? " " + cls : "");
+  }
+
+  function loadCsvText(text, name) {
+    try {
+      var rows = rowsFromCsv(text);
+      state.rows = rows;
+      state.dataset = name + " (" + rows.length + "건)";
+      state.data = runAll(rows);
+      render();
+      setStatus("불러옴: " + name + " — " + rows.length + "건 전표에 5개 통제 규칙을 브라우저에서 실행했습니다 (업로드 없음).", "ok");
+    } catch (err) {
+      setStatus("CSV 오류: " + (err && err.message ? err.message : err), "err");
+    }
+  }
+
+  var csvInput = $("csvInput");
+  $("csvPickBtn").addEventListener("click", function () { csvInput.click(); });
+  csvInput.addEventListener("change", function () {
+    var f = csvInput.files && csvInput.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () { loadCsvText(String(reader.result), f.name); };
+    reader.readAsText(f, "utf-8");
+    csvInput.value = "";
+  });
+
+  var dz = $("dropZone");
+  ["dragenter", "dragover"].forEach(function (evName) {
+    dz.addEventListener(evName, function (ev) { ev.preventDefault(); dz.classList.add("drag"); });
+  });
+  ["dragleave", "drop"].forEach(function (evName) {
+    dz.addEventListener(evName, function (ev) { ev.preventDefault(); dz.classList.remove("drag"); });
+  });
+  dz.addEventListener("drop", function (ev) {
+    var f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () { loadCsvText(String(reader.result), f.name); };
+    reader.readAsText(f, "utf-8");
+  });
+
+  $("resetBtn").addEventListener("click", function () {
+    state.rows = initialRows;
+    state.dataset = "샘플(합성) 데이터";
+    state.data = runAll(initialRows);
+    render();
+    setStatus("샘플 전표로 되돌렸습니다.", "");
+  });
+
+  state.data = runAll(initialRows);
+  render();
+  setStatus("샘플 데이터 표시 중 — 같은 컬럼의 전표 CSV를 선택하거나 끌어다 놓으면 5개 통제 규칙을 브라우저에서 바로 실행합니다.", "");
+})();
 """
 
 
@@ -344,9 +780,39 @@ def esc(v) -> str:
     return html.escape(str(v), quote=True)
 
 
-def render_html(data: dict) -> str:
+def svg_donut(counts: dict[str, int], size: int = 200) -> str:
+    cx = cy = size / 2
+    r = 70
+    sw = 26
+    circ = 2 * math.pi * r
+    total = sum(counts.get(k, 0) for k in SEVERITY_ORDER)
+    out = [f'<svg viewBox="0 0 {size} {size}" width="{size}" height="{size}" role="img" '
+           f'aria-label="심각도 분포 도넛 차트" xmlns="http://www.w3.org/2000/svg">']
+    out.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="#f2f4f7" stroke-width="{sw}"/>')
+    offset = 0.0
+    for key in SEVERITY_ORDER:
+        v = counts.get(key, 0)
+        if not v or not total:
+            continue
+        dash = circ * v / total
+        out.append(
+            f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{SEVERITY_COLOR[key]}" '
+            f'stroke-width="{sw}" stroke-dasharray="{dash:.2f} {circ - dash:.2f}" '
+            f'stroke-dashoffset="{-offset:.2f}" transform="rotate(-90 {cx} {cy})"/>'
+        )
+        offset += dash
+    out.append(f'<text x="{cx}" y="{cy + 2}" text-anchor="middle" font-size="30" font-weight="800" '
+               f'fill="#101828">{total}</text>')
+    out.append(f'<text x="{cx}" y="{cy + 22}" text-anchor="middle" font-size="11.5" '
+               f'fill="#667085">예외 건수</text>')
+    out.append("</svg>")
+    return "".join(out)
+
+
+def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합성) 데이터") -> str:
+    sc = data["severity_counts"]
     cards = f"""
-    <section class="cards">
+    <section class="cards" id="cards">
       <div class="card"><p class="label">테스트 모집단</p><p class="value">{data['total_entries']}건</p><p class="sub">{esc(data['date_from'])} ~ {esc(data['date_to'])}</p></div>
       <div class="card"><p class="label">적용 통제 테스트</p><p class="value">{len(RULES)}개</p><p class="sub">전수 검사(full population)</p></div>
       <div class="card{' alert' if data['flagged_entries'] else ''}"><p class="label">예외 전표(고유)</p><p class="value">{data['flagged_entries']}건</p><p class="sub">예외율 {data['exception_rate']:.1f}%</p></div>
@@ -362,6 +828,7 @@ def render_html(data: dict) -> str:
             f"<tr><td class='nowrap'><strong>{esc(rule['id'])}</strong></td>"
             f"<td><strong>{esc(rule['name'])}</strong><br><span style='color:#667085;font-size:12px'>{esc(rule['description'])}</span></td>"
             f"<td><code>{esc(rule['logic'])}</code></td>"
+            f"<td><span class='sev {rule['severity']}'>{SEVERITY_LABEL[rule['severity']]}</span></td>"
             f"<td class='amount'>{len(excs)}</td><td>{status}</td></tr>"
         )
 
@@ -374,6 +841,7 @@ def render_html(data: dict) -> str:
             "<tr>"
             f"<td class='nowrap'><strong>{esc(e['entry_id'])}</strong></td>"
             f"<td class='nowrap'>{esc(e['posting_date'])}</td>"
+            f"<td><span class='sev {rule['severity']}'>{SEVERITY_LABEL[rule['severity']]}</span></td>"
             f"<td>{esc(e['account'])}</td>"
             f"<td>{esc(e['vendor'])}</td>"
             f"<td class='amount'>{e['amount_krw']:,}원</td>"
@@ -384,16 +852,42 @@ def render_html(data: dict) -> str:
             for e in excs
         )
         blocks.append(
-            f"<div class='rule-block'>"
+            f"<div class='rule-block' data-rule='{esc(rule['id'])}'>"
             f"<h3>{esc(rule['id'])} · {esc(rule['name'])} — {len(excs)}건</h3>"
             f"<p class='logic'>{esc(rule['description'])} ({esc(rule['logic'])})</p>"
             "<div class='table-wrap'><table><thead><tr>"
-            "<th>전표번호</th><th>전기일</th><th>계정</th><th>거래처</th><th class='amount'>금액</th>"
+            "<th>전표번호</th><th>전기일</th><th>심각도</th><th>계정</th><th>거래처</th><th class='amount'>금액</th>"
             "<th>적요</th><th>작성/승인/전기</th><th>예외 사유</th>"
             "</tr></thead><tbody>" + rows_html + "</tbody></table></div></div>"
         )
-
     blocks_html = "\n".join(blocks) if blocks else "<p class='note'>예외가 발견되지 않았습니다.</p>"
+
+    legend = "".join(
+        f'<div class="sev-row"><span class="sev-dot" style="background:{SEVERITY_COLOR[k]}"></span>'
+        f"<span><strong>{SEVERITY_LABEL[k]}</strong> <small>"
+        f"{' · '.join(r['id'] for r in RULES if r['severity'] == k)}</small></span>"
+        f'<span class="cnt">{sc.get(k, 0)}건</span></div>'
+        for k in SEVERITY_ORDER
+    )
+
+    chips = f'<button type="button" class="chip active" data-rule="all">ALL ({data["exception_count"]})</button>'
+    for rule in RULES:
+        chips += (f'<button type="button" class="chip" data-rule="{rule["id"]}">'
+                  f'{rule["id"]} ({len(data["results"][rule["id"]])})</button>')
+
+    # 브라우저에서 실행할 규칙/설정을 그대로 내보낸다 (JS 와 Python 로직 동치성 유지)
+    serializable = [{k: v for k, v in r.items() if k != "_date"} for r in rows]
+    payload = json.dumps(serializable, ensure_ascii=False).replace("</", "<\\/")
+    rules_json = json.dumps([{k: r[k] for k in ("id", "name", "description", "logic", "severity")} for r in RULES],
+                            ensure_ascii=False).replace("</", "<\\/")
+    thresholds_json = json.dumps(APPROVAL_THRESHOLDS, ensure_ascii=False)
+    holidays_json = json.dumps(KR_PUBLIC_HOLIDAYS, ensure_ascii=False)
+    js = (REPORT_JS
+          .replace("__RULES_JSON__", rules_json)
+          .replace("__THRESHOLDS_JSON__", thresholds_json)
+          .replace("__NEAR_JSON__", repr(NEAR_THRESHOLD_RATIO))
+          .replace("__EVIDENCE_MIN_JSON__", str(EVIDENCE_MIN_AMOUNT))
+          .replace("__HOLIDAYS_JSON__", holidays_json))
 
     return f"""<!doctype html>
 <html lang="ko">
@@ -406,26 +900,44 @@ def render_html(data: dict) -> str:
 <body>
 <header class="top">
   <div class="wrap">
-    <p class="eyebrow">ICFR · Internal Control over Financial Reporting — Demo</p>
+    <p class="eyebrow">ICFR · Internal Control over Financial Reporting — Demo · v0.3</p>
     <h1>ICFR 내부통제 전표 이상치·SoD 점검 리포트 <span class="tag">샘플 데이터</span></h1>
-    <p class="sub">대상 기간 {esc(data['date_from'])} ~ {esc(data['date_to'])} · 전표 {data['total_entries']}건 전수 테스트 · 규칙 {len(RULES)}종</p>
+    <p class="sub" id="subline">대상 기간 {esc(data['date_from'])} ~ {esc(data['date_to'])} · 전표 {data['total_entries']}건 전수 테스트 · 규칙 {len(RULES)}종 · <span class="tag">{esc(dataset_label)}</span></p>
   </div>
 </header>
 <main class="wrap">
 {cards}
   <section class="panel">
-    <h2>통제별 테스트 결과</h2>
-    <div class="table-wrap">
+    <h2>심각도(또는 위험 등급) 분포</h2>
+    <div class="sev-wrap">
+      <div id="severityDonut">{svg_donut(sc)}</div>
+      <div class="sev-legend" id="severityLegend">{legend}</div>
+    </div>
+    <p class="note">심각도는 규칙별 위험 등급(높음 = 부정·중복·한도 우회 / 중간 = 증빙 / 낮음 = 주말 전기 단독)입니다. 실제 적용 시 회사 정책으로 조정하세요.</p>
+  </section>
+  <section class="panel">
+    <div class="toolbar" id="ruleChips" style="margin-bottom:12px">{chips}
+      <div class="dropzone" id="dropZone">
+        <span>전표 CSV를 여기로 끌어다 놓거나</span>
+        <button type="button" class="btn" id="csvPickBtn">CSV 파일 선택</button>
+        <button type="button" class="btn ghost" id="resetBtn">샘플로 되돌리기</button>
+        <input type="file" id="csvInput" class="sr-only" accept=".csv,text/csv" aria-label="전표 CSV 파일 선택">
+      </div>
+    </div>
+    <p class="status" id="csvStatus">샘플 데이터 표시 중 — 같은 컬럼의 전표 CSV를 선택하거나 끌어다 놓으면 5개 통제 규칙을 브라우저에서 바로 실행합니다.</p>
+    <div class="table-wrap" style="margin-top:12px">
       <table>
-        <thead><tr><th>ID</th><th>통제명</th><th>테스트 논리</th><th class="amount">예외 건수</th><th>판정</th></tr></thead>
-        <tbody>{''.join(matrix_rows)}</tbody>
+        <thead><tr><th>ID</th><th>통제명</th><th>테스트 논리</th><th>심각도</th><th class="amount">예외 건수</th><th>판정</th></tr></thead>
+        <tbody id="matrixBody">{''.join(matrix_rows)}</tbody>
       </table>
     </div>
     <p class="note">모든 수치는 합성(synthetic) 샘플 데이터에서 생성된 데모 결과입니다.</p>
   </section>
   <section class="panel">
     <h2>예외 상세</h2>
+    <div id="excBlocks">
     {blocks_html}
+    </div>
   </section>
   <section class="panel">
     <h2>테스트 방법론</h2>
@@ -438,12 +950,14 @@ def render_html(data: dict) -> str:
         또는 다음 임계값의 90% 이상~미만 금액(분할 승인 의심)을 예외로 본다.</li>
       <li><strong>CT-05 증빙 미첨부</strong>: 10만 원 이상 전표 중 증빙 첨부가 N인 경우 예외로 본다.</li>
     </ul>
-    <p class="note">임계값·공휴일 목록·증빙 기준은 데모용 설정이며, 실제 적용 시 회사 정책·공휴일 데이터로 교체해야 합니다.</p>
+    <p class="note">임계값·공휴일 목록·증빙 기준은 데모용 설정이며, 실제 적용 시 회사 정책·공휴일 데이터로 교체해야 합니다. CSV 파일 선택 기능은 브라우저 안에서만 동작하며 어디로도 파일을 보내지 않습니다.</p>
   </section>
   <footer>
     <p>이 리포트는 <code>scripts/run_control_tests.py</code> 가 <code>data/sample_journal.csv</code> 로부터 자동 생성했습니다(표준 라이브러리만 사용). 데이터는 합성 샘플이며 실존 회사·거래·개인 정보를 포함하지 않습니다.</p>
   </footer>
 </main>
+<script id="initialJournal" type="application/json">{payload}</script>
+<script>{js}</script>
 </body>
 </html>
 """
@@ -480,7 +994,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.no_html:
         try:
-            doc = render_html(data)
+            doc = render_html(data, rows)
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_text(doc, encoding="utf-8")
         except OSError as exc:
