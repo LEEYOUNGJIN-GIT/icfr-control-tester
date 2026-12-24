@@ -293,6 +293,57 @@ class TestV05CsvTemplateAndExceptionExport(unittest.TestCase):
         self.assertEqual(parsed[0]["description"], '용역, "특수" 건')
 
 
+class TestV06SeverityChipsAndSummaryCopy(unittest.TestCase):
+    def setUp(self):
+        self.rows = rc.load_journal(SAMPLE)
+        self.data = rc.run_all_tests(self.rows)
+        self.doc = rc.render_html(self.data, self.rows)
+
+    def test_severity_chips_and_summary_copy_present(self):
+        for needle in ('id="severityChips"', 'data-severity="all"', "severityChips",
+                       "state.severity", "aria-pressed", 'id="copySummaryBtn"',
+                       "테스트 리포트 요약 복사", "buildReportSummary", "navigator.clipboard.writeText",
+                       "copyTextFallback", 'id="copyMsg"', 'id="csvError"', "renderCsvError",
+                       "clearCsvError", "받은 헤더", "쉼표 없는 숫자",
+                       "YYYY-MM-DD 형식의 실제 달력 날짜", "기존 데이터는 그대로 유지합니다", "v0.6"):
+            self.assertIn(needle, self.doc)
+
+    def test_exceptions_csv_filtered_by_severity(self):
+        for sev, expected in (("high", 9), ("medium", 2), ("low", 3)):
+            parsed = list(csv.DictReader(io.StringIO(rc.exceptions_to_csv(self.data, severity=sev))))
+            self.assertEqual(len(parsed), expected)
+            self.assertTrue(all(r["severity"] == sev for r in parsed))
+
+    def test_report_summary_all_and_filtered(self):
+        text = rc.build_report_summary(self.data)
+        self.assertIn("[ICFR 내부통제 전표 테스트 요약]", text)
+        self.assertIn("전표: 40건", text)
+        self.assertIn("예외 전표(고유) 14건", text)
+        self.assertIn("예외율 35.0%", text)
+        self.assertIn("심각도: 높음 9건 · 중간 2건 · 낮음 3건", text)
+        self.assertIn("CT-01", text)
+        self.assertIn("필터: 전체 (표시 예외 14건)", text)
+        high = rc.build_report_summary(self.data, severity="high")
+        self.assertIn("심각도 높음", high)
+        self.assertIn("표시 예외 9건", high)
+        self.assertNotIn("CT-02", high)
+        self.assertNotIn("CT-05", high)
+        rule_only = rc.build_report_summary(self.data, rule_id="CT-05")
+        self.assertIn("통제 CT-05", rule_only)
+        self.assertIn("표시 예외 2건", rule_only)
+
+    def test_loader_errors_include_header_and_hints(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "bad.csv"
+            with p.open("w", encoding="utf-8", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=[c for c in rc.REQUIRED_COLUMNS if c != "vendor_id"])
+                w.writeheader()
+            with self.assertRaises(rc.TestError) as ctx:
+                rc.load_journal(p)
+            self.assertIn("받은 헤더", str(ctx.exception))
+            self.assertIn("필요 컬럼(16개)", str(ctx.exception))
+
+
 class TestCLI(unittest.TestCase):
     def test_end_to_end(self):
         with tempfile.TemporaryDirectory() as td:

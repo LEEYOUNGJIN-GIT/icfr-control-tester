@@ -54,6 +54,11 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
 .status{margin:8px 0 0;font-size:12px;color:#667085}
 .status.err{color:#b42318;font-weight:600}
 .status.ok{color:#067647;font-weight:600}
+.csv-error{margin:8px 0 0;padding:10px 12px;border:1px solid #fecdca;background:#fffbfa;border-radius:10px;font-size:12.5px;color:#b42318}
+.csv-error[hidden]{display:none}
+.csv-error ul{margin:4px 0 0;padding-left:18px}
+.csv-error .hint{color:#667085;font-weight:500}
+.copy-msg{margin:6px 0 0;font-size:12px;color:#667085;white-space:pre-wrap}
 .sev-wrap{display:grid;grid-template-columns:220px 1fr;gap:18px;align-items:center}
 @media (max-width:720px){.sev-wrap{grid-template-columns:1fr}}
 .sev-legend{display:flex;flex-direction:column;gap:8px}
@@ -77,7 +82,7 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
 <body>
 <header class="top">
   <div class="wrap">
-    <p class="eyebrow">ICFR · Internal Control over Financial Reporting — Demo · v0.5</p>
+    <p class="eyebrow">ICFR · Internal Control over Financial Reporting — Demo · v0.6</p>
     <h1>ICFR 내부통제 전표 이상치·SoD 점검 리포트 <span class="tag">샘플 데이터</span></h1>
     <p class="sub" id="subline">대상 기간 2026-11-05 ~ 2026-12-25 · 전표 40건 전수 테스트 · 규칙 5종 · <span class="tag">샘플(합성) 데이터</span></p>
   </div>
@@ -102,17 +107,21 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
   <section class="panel">
     <div class="toolbar" style="margin-bottom:12px">
       <div id="ruleChips" style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="chip active" data-rule="all">ALL (14)</button><button type="button" class="chip" data-rule="CT-01">CT-01 (3)</button><button type="button" class="chip" data-rule="CT-02">CT-02 (3)</button><button type="button" class="chip" data-rule="CT-03">CT-03 (2)</button><button type="button" class="chip" data-rule="CT-04">CT-04 (4)</button><button type="button" class="chip" data-rule="CT-05">CT-05 (2)</button></div>
+      <div id="severityChips" role="group" aria-label="심각도별 예외 요약 카운트 칩" style="display:flex;gap:8px;flex-wrap:wrap"></div>
       <div class="dropzone" id="dropZone">
         <span>전표 CSV를 여기로 끌어다 놓거나</span>
         <button type="button" class="btn" id="csvPickBtn">CSV 파일 선택</button>
         <button type="button" class="btn ghost" id="resetBtn">샘플로 되돌리기</button>
         <button type="button" class="btn ghost" id="templateBtn" title="헤더와 합성 샘플 전표 8건이 든 CSV를 내려받아 바로 다시 업로드해 볼 수 있습니다">샘플 전표 CSV 다운로드</button>
         <button type="button" class="btn ghost" id="exportExcBtn" title="현재 필터의 예외 건만 UTF-8 BOM CSV로 내보냅니다">예외 건 CSV 내보내기</button>
+        <button type="button" class="btn ghost" id="copySummaryBtn" title="현재 필터 기준 테스트 리포트 요약을 클립보드로 복사합니다">테스트 리포트 요약 복사</button>
         <button type="button" class="btn ghost" id="printBtn">인쇄 / PDF 저장</button>
         <input type="file" id="csvInput" class="sr-only" accept=".csv,text/csv" aria-label="전표 CSV 파일 선택">
       </div>
     </div>
     <p class="status" id="csvStatus">샘플 데이터 표시 중 — 같은 컬럼의 전표 CSV를 선택하거나 끌어다 놓으면 5개 통제 규칙을 브라우저에서 바로 실행합니다.</p>
+    <div class="csv-error" id="csvError" role="alert" hidden></div>
+    <p class="copy-msg" id="copyMsg" role="status" aria-live="polite"></p>
     <div class="table-wrap" style="margin-top:12px">
       <table>
         <thead><tr><th>ID</th><th>통제명</th><th>테스트 논리</th><th>심각도</th><th class="amount">예외 건수</th><th>판정</th></tr></thead>
@@ -142,7 +151,7 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
         또는 다음 임계값의 90% 이상~미만 금액(분할 승인 의심)을 예외로 본다.</li>
       <li><strong>CT-05 증빙 미첨부</strong>: 10만 원 이상 전표 중 증빙 첨부가 N인 경우 예외로 본다.</li>
     </ul>
-    <p class="note">임계값·공휴일 목록·증빙 기준은 데모용 설정이며, 실제 적용 시 회사 정책·공휴일 데이터로 교체해야 합니다. CSV 파일 선택 기능은 브라우저 안에서만 동작하며 어디로도 파일을 보내지 않습니다. <strong>샘플 전표 CSV 다운로드</strong> 버튼으로 헤더와 샘플 전표가 든 CSV를 받아 바로 다시 업로드해 볼 수 있고, <strong>예외 건 CSV 내보내기</strong> 버튼으로 현재 필터의 예외 건만 UTF-8 BOM CSV로 내려받을 수 있습니다.</p>
+    <p class="note">임계값·공휴일 목록·증빙 기준은 데모용 설정이며, 실제 적용 시 회사 정책·공휴일 데이터로 교체해야 합니다. CSV 파일 선택 기능은 브라우저 안에서만 동작하며 어디로도 파일을 보내지 않습니다. <strong>샘플 전표 CSV 다운로드</strong> 버튼으로 헤더와 샘플 전표가 든 CSV를 받아 바로 다시 업로드해 볼 수 있고, <strong>예외 건 CSV 내보내기</strong> 버튼으로 현재 필터의 예외 건만 UTF-8 BOM CSV로 내려받을 수 있습니다. <strong>테스트 리포트 요약 복사</strong> 버튼은 현재 필터 기준 요약을 클립보드로 복사합니다.</p>
   </section>
   <nav class="related-demos" aria-label="Related Open-Source Demos">
     <p class="rd-title">Related Open-Source Demos</p>
@@ -169,7 +178,7 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
   var SEV_COLOR = {high: "#b42318", medium: "#f79009", low: "#2f5df5"};
 
   var initialRows = JSON.parse(document.getElementById("initialJournal").textContent);
-  var state = { rows: initialRows, rule: "all", dataset: "샘플(합성) 데이터", data: null };
+  var state = { rows: initialRows, rule: "all", severity: "all", dataset: "샘플(합성) 데이터", data: null };
 
   function esc(v) {
     return String(v).replace(/[&<>"']/g, function (c) {
@@ -214,12 +223,29 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
     return d;
   }
 
+  function csvError(message, row, col, hint) {
+    var err = new Error(message);
+    err.row = row || null; err.col = col || null; err.hint = hint || "";
+    return err;
+  }
+
   function rowsFromCsv(text) {
     var table = parseCsv(text);
-    if (table.length < 2) throw new Error("CSV에 헤더와 데이터 행이 필요합니다.");
+    if (!table.length) {
+      throw csvError("CSV가 비어 있습니다.", null, null, "1행에 헤더(16개 컬럼), 2행부터 전표 데이터를 넣어 주세요. 헤더와 8건 예시는 ‘샘플 전표 CSV 다운로드’로 받을 수 있습니다.");
+    }
     var header = table[0].map(function (h) { return h.trim(); });
+    if (header.length === 1 && header[0].indexOf(";") !== -1) {
+      throw csvError("헤더가 세미콜론(;)으로 구분되어 있습니다.", 1, null, "쉼표(,)로 구분된 CSV로 저장한 뒤 다시 올려 주세요.");
+    }
+    if (table.length < 2) {
+      throw csvError("헤더 행만 있고 전표 데이터 행이 없습니다.", 1, null, "2행부터 최소 1건의 전표를 채워 주세요.");
+    }
     var missing = REQUIRED.filter(function (c) { return header.indexOf(c) === -1; });
-    if (missing.length) throw new Error("필수 컬럼 누락: " + missing.join(", "));
+    if (missing.length) {
+      throw csvError("필수 컬럼 " + missing.length + "개가 없습니다: " + missing.join(", "), 1, missing.join(", "),
+        "받은 헤더: " + header.join(", ") + " — 필요한 16개 컬럼: " + REQUIRED.join(", "));
+    }
     var idx = {};
     REQUIRED.forEach(function (c) { idx[c] = header.indexOf(c); });
     var out = [];
@@ -230,19 +256,28 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
       var row = {};
       REQUIRED.forEach(function (c) { row[c] = (raw[idx[c]] || "").trim(); });
       var amt = Number(row.amount_krw.replace(/,/g, ""));
-      if (row.amount_krw === "" || !isFinite(amt)) throw new Error((r + 1) + "행 amount_krw 가 숫자가 아닙니다: " + row.amount_krw);
+      if (row.amount_krw === "" || !isFinite(amt)) {
+        throw csvError((r + 1) + "행 amount_krw 가 숫자가 아닙니다: '" + row.amount_krw + "'", r + 1, "amount_krw",
+          "쉼표 없는 숫자(예: 500000 · 500,000도 허용)로 적어 주세요.");
+      }
       row.amount_krw = Math.round(amt);
       var lvl = Number(row.approval_level);
       if (row.approval_level === "" || !isFinite(lvl) || Math.floor(lvl) !== lvl) {
-        throw new Error((r + 1) + "행 approval_level 이 정수가 아닙니다: " + row.approval_level);
+        throw csvError((r + 1) + "행 approval_level 이 정수가 아닙니다: '" + row.approval_level + "'", r + 1, "approval_level",
+          "1·2·3 같은 정수로 적어 주세요.");
       }
       row.approval_level = lvl;
       var d = parseIsoDate(row.posting_date);
-      if (!d) throw new Error((r + 1) + "행 posting_date 형식(YYYY-MM-DD) 오류: " + row.posting_date);
+      if (!d) {
+        throw csvError((r + 1) + "행 posting_date 형식(YYYY-MM-DD) 오류: '" + row.posting_date + "'", r + 1, "posting_date",
+          "YYYY-MM-DD 형식의 실제 달력 날짜로 적어 주세요 (예: 2026-11-05).");
+      }
       row._weekday = d.getUTCDay();   // 0=일요일, 6=토요일
       out.push(row);
     }
-    if (!out.length) throw new Error("CSV에 전표 데이터가 없습니다.");
+    if (!out.length) {
+      throw csvError("CSV에 전표 데이터가 없습니다.", null, "entry_id", "entry_id 가 비어 있지 않은 행이 최소 1건 필요합니다.");
+    }
     return out;
   }
 
@@ -433,6 +468,15 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
     });
     $("ruleChips").innerHTML = chips;
 
+    // v0.6 심각도 요약 카운트 칩 (클릭 → 해당 심각도만 필터, 다시 클릭 → 전체)
+    var sevChips = '<span class="tb-label">심각도</span>' +
+      '<button type="button" class="chip' + (state.severity === "all" ? " active" : "") + '" data-severity="all" aria-pressed="' + (state.severity === "all") + '">전체 (' + data.exception_count + ")</button>";
+    SEV_ORDER.forEach(function (key) {
+      sevChips += '<button type="button" class="chip' + (state.severity === key ? " active" : "") + '" data-severity="' + key + '" aria-pressed="' + (state.severity === key) + '">' +
+        SEV_LABEL[key] + " (" + (sc[key] || 0) + ")</button>";
+    });
+    $("severityChips").innerHTML = sevChips;
+
     // 통제별 매트릭스
     $("matrixBody").innerHTML = RULES.map(function (rule) {
       var excs = data.results[rule.id];
@@ -444,10 +488,11 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
         "<td class='amount'>" + excs.length + "</td><td>" + status + "</td></tr>";
     }).join("");
 
-    // 예외 상세 블록 (필터 적용)
+    // 예외 상세 블록 (통제·심각도 필터 적용)
     var blocks = [];
     RULES.forEach(function (rule) {
       if (state.rule !== "all" && state.rule !== rule.id) return;
+      if (state.severity !== "all" && state.severity !== rule.severity) return;
       var excs = data.results[rule.id];
       if (!excs.length) return;
       var rowsHtml = excs.map(function (e) {
@@ -466,14 +511,23 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
         "<th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody>" +
         rowsHtml + "</tbody></table></div></div>");
     });
-    $("excBlocks").innerHTML = blocks.length ? blocks.join("") : "<p class='note'>표시할 예외가 없습니다.</p>";
+    $("excBlocks").innerHTML = blocks.length ? blocks.join("") : "<p class='note'>표시할 예외가 없습니다 — 필터를 바꾸거나 전체를 선택해 보세요.</p>";
   }
 
   // ---------- 이벤트 ----------
   $("ruleChips").addEventListener("click", function (ev) {
     var btn = ev.target.closest ? ev.target.closest("button.chip") : null;
     if (!btn) return;
-    state.rule = btn.getAttribute("data-rule") || "all";
+    var val = btn.getAttribute("data-rule") || "all";
+    state.rule = (val !== "all" && state.rule === val) ? "all" : val;
+    render();
+  });
+  var sevChipsEl = $("severityChips");
+  if (sevChipsEl) sevChipsEl.addEventListener("click", function (ev) {
+    var btn = ev.target.closest ? ev.target.closest("button.chip") : null;
+    if (!btn) return;
+    var val = btn.getAttribute("data-severity") || "all";
+    state.severity = (val !== "all" && state.severity === val) ? "all" : val;
     render();
   });
 
@@ -483,15 +537,39 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
     el.className = "status" + (cls ? " " + cls : "");
   }
 
+  function clearCsvError() {
+    var box = $("csvError");
+    if (!box) return;
+    box.hidden = true;
+    box.innerHTML = "";
+  }
+
+  function renderCsvError(err) {
+    var box = $("csvError");
+    if (!box) return;
+    var where = [];
+    if (err && err.row) where.push("행: " + err.row + "행");
+    if (err && err.col) where.push("컬럼: " + err.col);
+    box.innerHTML = "<strong>CSV를 불러오지 못했습니다 — 기존 데이터는 그대로 유지합니다.</strong>" +
+      "<ul><li>" + esc(err && err.message ? err.message : err) + "</li>" +
+      (where.length ? "<li>" + esc(where.join(" · ")) + "</li>" : "") +
+      (err && err.hint ? "<li class='hint'>" + esc(err.hint) + "</li>" : "") + "</ul>";
+    box.hidden = false;
+  }
+
   function loadCsvText(text, name) {
     try {
       var rows = rowsFromCsv(text);
       state.rows = rows;
+      state.rule = "all";
+      state.severity = "all";
       state.dataset = name + " (" + rows.length + "건)";
       state.data = runAll(rows);
+      clearCsvError();
       render();
       setStatus("불러옴: " + name + " — " + rows.length + "건 전표에 5개 통제 규칙을 브라우저에서 실행했습니다 (업로드 없음).", "ok");
     } catch (err) {
+      renderCsvError(err);
       setStatus("CSV 오류: " + (err && err.message ? err.message : err), "err");
     }
   }
@@ -524,8 +602,11 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
 
   $("resetBtn").addEventListener("click", function () {
     state.rows = initialRows;
+    state.rule = "all";
+    state.severity = "all";
     state.dataset = "샘플(합성) 데이터";
     state.data = runAll(initialRows);
+    clearCsvError();
     render();
     setStatus("샘플 전표로 되돌렸습니다.", "");
   });
@@ -549,10 +630,11 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
     });
     return out.join("\r\n") + "\r\n";
   }
-  function buildExceptionsCsv(data, ruleId) {
+  function buildExceptionsCsv(data, ruleId, severity) {
     var lines = [EXC_COLUMNS.join(",")];
     RULES.forEach(function (rule) {
       if (ruleId && ruleId !== "all" && ruleId !== rule.id) return;
+      if (severity && severity !== "all" && severity !== rule.severity) return;
       (data.results[rule.id] || []).forEach(function (e) {
         var rec = {
           rule_id: e.rule_id, rule_name: e.rule_name, severity: rule.severity,
@@ -566,6 +648,28 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
       });
     });
     return lines.join("\r\n") + "\r\n";
+  }
+  function buildReportSummary(data, ruleId, severity) {
+    var sc = data.severity_counts;
+    var lines = ["[ICFR 내부통제 전표 테스트 요약]"];
+    lines.push("대상 기간: " + data.date_from + " ~ " + data.date_to);
+    lines.push("전표: " + data.total_entries + "건 · 예외 전표(고유) " + data.flagged_entries + "건 (예외율 " + data.exception_rate.toFixed(1) + "%) · 예외 발생 " + data.exception_count + "건 · 예외 금액 " + fmt(data.flagged_amount) + "원 / 전체 " + fmt(data.total_amount) + "원");
+    lines.push("심각도: " + SEV_ORDER.map(function (k) { return SEV_LABEL[k] + " " + (sc[k] || 0) + "건"; }).join(" · "));
+    lines.push("규칙별:");
+    var shown = 0;
+    RULES.forEach(function (rule) {
+      if (ruleId && ruleId !== "all" && ruleId !== rule.id) return;
+      if (severity && severity !== "all" && severity !== rule.severity) return;
+      var n = (data.results[rule.id] || []).length;
+      shown += n;
+      lines.push("  - " + rule.id + " " + rule.name + " (" + SEV_LABEL[rule.severity] + "): " + n + "건");
+    });
+    var filters = [];
+    if (ruleId && ruleId !== "all") filters.push("통제 " + ruleId);
+    if (severity && severity !== "all") filters.push("심각도 " + (SEV_LABEL[severity] || severity));
+    lines.push("필터: " + (filters.length ? filters.join(" · ") : "전체") + " (표시 예외 " + shown + "건)");
+    lines.push("※ 합성 샘플 데이터 · 브라우저 로컬 계산(업로드 없음)");
+    return lines.join("\n");
   }
   function downloadText(name, text, mime) {
     var blob = new Blob(["\ufeff" + text], { type: mime || "text/csv;charset=utf-8" });
@@ -586,9 +690,44 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
   var exportExcBtn = $("exportExcBtn");
   if (exportExcBtn) exportExcBtn.addEventListener("click", function () {
     var suffix = state.rule === "all" ? "all" : state.rule;
-    var n = state.rule === "all" ? state.data.exception_count : (state.data.results[state.rule] || []).length;
-    downloadText("icfr_exceptions_" + suffix + ".csv", buildExceptionsCsv(state.data, state.rule));
+    if (state.severity !== "all") suffix += "_" + state.severity;
+    var n = 0;
+    RULES.forEach(function (rule) {
+      if (state.rule !== "all" && state.rule !== rule.id) return;
+      if (state.severity !== "all" && state.severity !== rule.severity) return;
+      n += (state.data.results[rule.id] || []).length;
+    });
+    downloadText("icfr_exceptions_" + suffix + ".csv", buildExceptionsCsv(state.data, state.rule, state.severity));
     setStatus("예외 건 " + n + "건을 icfr_exceptions_" + suffix + ".csv 로 내보냈습니다 (UTF-8 BOM — Excel에서 바로 열립니다).", "ok");
+  });
+
+  // ---------- v0.6: 테스트 리포트 요약 복사 ----------
+  var copySummaryBtn = $("copySummaryBtn");
+  function copyTextFallback(text) {
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "readonly");
+      ta.style.position = "fixed";
+      ta.style.top = "-1000px";
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch (err) { return false; }
+  }
+  if (copySummaryBtn) copySummaryBtn.addEventListener("click", function () {
+    var text = buildReportSummary(state.data, state.rule, state.severity);
+    var msg = $("copyMsg");
+    function done(ok) {
+      var line = (ok ? "요약을 클립보드에 복사했습니다 — 붙여넣기(Ctrl+V)로 메일·문서에 바로 사용할 수 있습니다." : "클립보드에 접근할 수 없습니다 — 아래 요약을 직접 선택해 복사하세요.");
+      if (msg) msg.textContent = ok ? line : line + "\n" + text;
+      setStatus(ok ? "테스트 리포트 요약(" + text.split("\n").length + "줄)을 복사했습니다." : "클립보드 복사 실패 — 요약을 화면에 표시했습니다.", ok ? "ok" : "err");
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(copyTextFallback(text)); });
+    } else { done(copyTextFallback(text)); }
   });
 
   state.data = runAll(initialRows);
