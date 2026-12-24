@@ -344,6 +344,66 @@ class TestV06SeverityChipsAndSummaryCopy(unittest.TestCase):
             self.assertIn("필요 컬럼(16개)", str(ctx.exception))
 
 
+class TestV07RuleRatesClearFiltersEmptyState(unittest.TestCase):
+    def setUp(self):
+        self.rows = rc.load_journal(SAMPLE)
+        self.data = rc.run_all_tests(self.rows)
+        self.doc = rc.render_html(self.data, self.rows)
+
+    def test_rule_exception_rates(self):
+        rates = rc.rule_exception_rates(self.data)
+        self.assertEqual([r["rule_id"] for r in rates], ["CT-01", "CT-02", "CT-03", "CT-04", "CT-05"])
+        by_id = {r["rule_id"]: r for r in rates}
+        self.assertEqual(by_id["CT-01"]["exceptions"], 3)
+        self.assertAlmostEqual(by_id["CT-01"]["rate"], 7.5)
+        self.assertEqual(by_id["CT-04"]["exceptions"], 4)
+        self.assertAlmostEqual(by_id["CT-04"]["rate"], 10.0)
+        self.assertEqual(by_id["CT-04"]["affected"], 4)
+        self.assertEqual(sum(r["exceptions"] for r in rates), self.data["exception_count"])
+        for r in rates:
+            self.assertAlmostEqual(r["rate"], r["exceptions"] / self.data["total_entries"] * 100)
+
+    def test_rate_bar_svg_scales_and_colors(self):
+        low = rc.rate_bar_svg(7.5)
+        self.assertIn('aria-label="예외율 7.5% 막대"', low)
+        self.assertIn('fill="#2f5df5"', low)
+        self.assertIn('width="11.', low)
+        self.assertIn('fill="#f79009"', rc.rate_bar_svg(10.0))
+        self.assertIn('fill="#b42318"', rc.rate_bar_svg(25.0))
+        self.assertIn('width="0.0"', rc.rate_bar_svg(0.0))
+        self.assertIn('width="150.0"', rc.rate_bar_svg(150.0))
+
+    def test_v07_markers_rate_table_and_empty_state(self):
+        for needle in ("v0.7", 'id="ruleRateBody"', "통제 항목별 예외율", "rateBarSvg", "ruleRates",
+                       "rate-cell", "rate-num", "예외 전표(고유)", 'id="filterSummary"',
+                       'id="clearFiltersBtn"', "필터 초기화 (통제·심각도)", "clearFilters",
+                       "data-clear-filters", "excEmpty", "data-empty",
+                       "표시할 예외가 없습니다 — 필터 결과 0건", "통제·심각도 필터 초기화",
+                       "filterDescription", "visibleExceptionCount", "clearBtn.disabled"):
+            self.assertIn(needle, self.doc)
+        # SSR 예외율 표에 CT-04 10.0% 행이 미니 막대와 함께 렌더된다
+        self.assertIn("data-rate-rule='CT-04'", self.doc)
+        self.assertIn("<span class='rate-num'>10.0%</span>", self.doc)
+
+    def test_drop_overlay_and_reset_label(self):
+        for needle in ('id="dropOverlay"', "drop-overlay-box", "hasFiles", "readDroppedFile",
+                       'window.addEventListener("dragenter"', 'window.addEventListener("drop"',
+                       'data-dropzone="csv"', "drop-hint", "샘플 데이터로 초기화",
+                       "CSV 파일만 불러올 수 있습니다"):
+            self.assertIn(needle, self.doc)
+        self.assertNotIn("샘플로 되돌리기", self.doc)
+
+    def test_empty_state_when_no_exceptions(self):
+        clean = [_row(entry_id="JE-CLEAN1", posting_date="2026-11-05", amount_krw=50000,
+                      approval_level=1, evidence_attached="Y")]
+        data = rc.run_all_tests(clean)
+        self.assertEqual(data["exception_count"], 0)
+        doc = rc.render_html(data, clean)
+        self.assertIn("data-empty='true'", doc)
+        self.assertIn("필터 결과 0건", doc)
+        self.assertIn("data-clear-filters='1'", doc)
+
+
 class TestCLI(unittest.TestCase):
     def test_end_to_end(self):
         with tempfile.TemporaryDirectory() as td:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ICFR·내부통제 전표 이상치 자동 점검 데모 (표준 라이브러리만 사용) — v0.6.
+"""ICFR·내부통제 전표 이상치 자동 점검 데모 (표준 라이브러리만 사용) — v0.7.
 
 `data/sample_journal.csv` (합성 샘플)에 5개 통제 테스트를 수행하고,
 터미널 요약과 함께 `docs/index.html` 예외 리포트를 생성한다.
@@ -31,6 +31,13 @@ v0.6 추가
   · 심각도(높음/중간/낮음) 요약 카운트 칩 — 클릭하면 해당 심각도만 필터(다시 클릭 시 전체)
   · 테스트 리포트 요약 복사 버튼 — 현재 필터 기준 요약을 클립보드로 복사
   · 전표 CSV 업로드 오류 안내 강화 — 행·컴럼·받은 헤더·고치는 예시를 오류 상자에 표시
+
+v0.7 추가
+  · 통제 항목별 예외율 요약 테이블 — 통제별 예외 건수·예외 건 고유 전표 수·예외율(%)을
+    미니 막대(SVG)와 함께 한 표로 보여 준다
+  · 심각도·통제 필터 한 번에 초기화 버튼(필터 초기화)과 현재 필터 요약 줄
+  · 필터 결과가 0건일 때 빈 상태 안내 상자(현재 필터 설명 + 필터 초기화 버튼)
+  · 페이지 어디에나 전표 CSV를 끌어다 놓을 수 있는 전체 화면 드롭 오버레이 + 드롭 안내
 
 사용 예:
     python3 scripts/run_control_tests.py
@@ -495,6 +502,18 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
 .chip.active{background:#4f46e5;border-color:#4f46e5;color:#fff}
 .dropzone{margin-left:auto;display:flex;align-items:center;gap:8px;border:1.5px dashed #98a2b3;border-radius:12px;padding:6px 12px;font-size:12.5px;color:#475467;background:#f8faff;transition:background .15s,border-color .15s}
 .dropzone.drag{border-color:#4f46e5;background:#eef2ff}
+.drop-hint{margin:8px 0 0;font-size:11.5px;color:#667085}
+.drop-overlay{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:rgba(79,70,229,.10);border:3px dashed #4f46e5;pointer-events:none}
+.drop-overlay[hidden]{display:none}
+.drop-overlay-box{background:#fff;border:1px solid #4f46e5;border-radius:14px;padding:18px 26px;font-size:16px;font-weight:700;color:#3730a3;box-shadow:0 8px 24px rgba(16,24,40,.14)}
+.filter-summary{margin:10px 0 0;font-size:12px;color:#475467}
+.filter-summary .pill{margin-left:4px}
+.empty-state{margin:8px 0 0;padding:20px 16px;border:1.5px dashed #d0d5dd;border-radius:12px;background:#f9fafb;text-align:center;font-size:13px;color:#475467}
+.empty-state p{margin:0 0 10px}
+.empty-state .empty-title{display:block;font-size:14px;font-weight:700;color:#344054;margin-bottom:4px}
+.rate-cell{white-space:nowrap}
+.rate-num{display:inline-block;min-width:46px;margin-left:8px;font-weight:700;font-variant-numeric:tabular-nums}
+.rate-bar{vertical-align:middle}
 .btn{border:1px solid #4f46e5;background:#4f46e5;color:#fff;border-radius:8px;padding:6px 12px;font-size:12.5px;font-weight:600;cursor:pointer}
 .btn.ghost{background:#fff;color:#344054;border-color:#d0d5dd}
 .status{margin:8px 0 0;font-size:12px;color:#667085}
@@ -522,7 +541,7 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
 .related-demos a[aria-current="page"]{background:#101828;border-color:#101828;color:#fff}
 @media (max-width:480px){.top h1{font-size:22px}.panel{padding:16px 14px}.card .value{font-size:21px}.dropzone{margin-left:0;width:100%;flex-wrap:wrap}}
 @media (max-width:420px){.related-demos{padding:12px}.related-demos .rd-sub{font-size:11.5px}.related-demos a{font-size:11.5px;padding:4px 9px}}
-@media print{body{background:#fff}.top{background:#fff;color:#101828;padding:14px 0 10px;border-bottom:2px solid #101828}.top .eyebrow,.top .sub{color:#475467}.toolbar,.related-demos{display:none!important}.panel,.card{box-shadow:none;border-color:#98a2b3;break-inside:avoid}main{padding:12px 0}.table-wrap{overflow:visible}}
+@media print{body{background:#fff}.top{background:#fff;color:#101828;padding:14px 0 10px;border-bottom:2px solid #101828}.top .eyebrow,.top .sub{color:#475467}.toolbar,.related-demos,.drop-hint,.drop-overlay,.filter-summary{display:none!important}.panel,.card{box-shadow:none;border-color:#98a2b3;break-inside:avoid}main{padding:12px 0}.table-wrap{overflow:visible}}
 """
 
 REPORT_JS = r"""
@@ -790,6 +809,47 @@ REPORT_JS = r"""
     return out.join("");
   }
 
+  // ---------- v0.7: 통제 항목별 예외율 · 필터 초기화 · 빈 상태 ----------
+  function ruleRates(data) {
+    var total = Math.max(1, data.total_entries);
+    return RULES.map(function (rule) {
+      var excs = data.results[rule.id] || [];
+      var seen = {};
+      excs.forEach(function (e) { seen[e.entry_id] = true; });
+      var affected = Object.keys(seen).length;
+      return {
+        rule_id: rule.id, name: rule.name, severity: rule.severity,
+        exceptions: excs.length, affected: affected,
+        rate: excs.length / total * 100, affected_rate: affected / total * 100
+      };
+    });
+  }
+  function rateBarSvg(rate) {
+    var width = 150, height = 12;
+    var p = Math.max(0, Math.min(100, rate));
+    var w = width * p / 100;
+    var color = p >= 20 ? "#b42318" : (p >= 10 ? "#f79009" : "#2f5df5");
+    return '<svg class="rate-bar" viewBox="0 0 ' + width + " " + height + '" width="' + width + '" height="' + height +
+      '" role="img" aria-label="예외율 ' + rate.toFixed(1) + '% 막대" xmlns="http://www.w3.org/2000/svg">' +
+      '<rect x="0" y="0" width="' + width + '" height="' + height + '" rx="6" fill="#f2f4f7"/>' +
+      '<rect x="0" y="0" width="' + (p > 0 ? Math.max(w, 2) : 0).toFixed(1) + '" height="' + height + '" rx="6" fill="' + color + '"/></svg>';
+  }
+  function filterDescription() {
+    var parts = [];
+    if (state.rule !== "all") parts.push("통제 " + state.rule);
+    if (state.severity !== "all") parts.push("심각도 " + (SEV_LABEL[state.severity] || state.severity));
+    return parts.length ? parts.join(" · ") : "전체";
+  }
+  function visibleExceptionCount(data) {
+    var n = 0;
+    RULES.forEach(function (rule) {
+      if (state.rule !== "all" && state.rule !== rule.id) return;
+      if (state.severity !== "all" && state.severity !== rule.severity) return;
+      n += (data.results[rule.id] || []).length;
+    });
+    return n;
+  }
+
   // ---------- 렌더 ----------
   var $ = function (id) { return document.getElementById(id); };
 
@@ -851,6 +911,21 @@ REPORT_JS = r"""
     }).join("");
 
     // 예외 상세 블록 (통제·심각도 필터 적용)
+    $("filterSummary").innerHTML = "현재 필터 <span class='pill good'>" + esc(filterDescription()) +
+      "</span> — 표시 예외 <strong>" + visibleExceptionCount(data) + "건</strong> / 전체 " + data.exception_count +
+      "건" + (state.rule !== "all" || state.severity !== "all" ? " · <span style='color:#667085'>‘필터 초기화’를 누르면 한 번에 전체로 돌아갑니다.</span>" : "");
+    var clearBtn = $("clearFiltersBtn");
+    if (clearBtn) clearBtn.disabled = (state.rule === "all" && state.severity === "all");
+
+    // v0.7: 통제 항목별 예외율 요약 테이블 (미니 막대)
+    $("ruleRateBody").innerHTML = ruleRates(data).map(function (r) {
+      return "<tr data-rate-rule='" + r.rule_id + "'><td class='nowrap'><strong>" + r.rule_id + "</strong></td>" +
+        "<td>" + esc(r.name) + "</td>" +
+        "<td><span class='sev " + r.severity + "'>" + SEV_LABEL[r.severity] + "</span></td>" +
+        "<td class='amount'>" + r.exceptions + "건</td><td class='amount'>" + r.affected + "건</td>" +
+        "<td class='rate-cell'>" + rateBarSvg(r.rate) + "<span class='rate-num'>" + r.rate.toFixed(1) + "%</span></td></tr>";
+    }).join("");
+
     var blocks = [];
     RULES.forEach(function (rule) {
       if (state.rule !== "all" && state.rule !== rule.id) return;
@@ -873,7 +948,18 @@ REPORT_JS = r"""
         "<th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody>" +
         rowsHtml + "</tbody></table></div></div>");
     });
-    $("excBlocks").innerHTML = blocks.length ? blocks.join("") : "<p class='note'>표시할 예외가 없습니다 — 필터를 바꾸거나 전체를 선택해 보세요.</p>";
+    $("excBlocks").innerHTML = blocks.length ? blocks.join("") :
+      "<div class='empty-state' id='excEmpty' data-empty='true'>" +
+      "<p><span class='empty-title'>표시할 예외가 없습니다 — 필터 결과 0건</span>" +
+      "현재 필터(" + esc(filterDescription()) + ")에 해당하는 예외 건이 없습니다. 통제와 심각도 조합을 바꾸거나 필터를 초기화해 보세요.</p>" +
+      "<button type='button' class='btn' id='emptyClearBtn' data-clear-filters='1'>통제·심각도 필터 초기화</button></div>";
+  }
+
+  function clearFilters() {
+    state.rule = "all";
+    state.severity = "all";
+    render();
+    setStatus("통제·심각도 필터를 초기화했습니다 — 전체 통제의 예외를 다시 표시합니다.", "ok");
   }
 
   // ---------- 이벤트 ----------
@@ -891,6 +977,14 @@ REPORT_JS = r"""
     var val = btn.getAttribute("data-severity") || "all";
     state.severity = (val !== "all" && state.severity === val) ? "all" : val;
     render();
+  });
+  // v0.7: 통제·심각도 필터 한 번에 초기화
+  var clearFiltersBtn = $("clearFiltersBtn");
+  if (clearFiltersBtn) clearFiltersBtn.addEventListener("click", clearFilters);
+  var excBlocksEl = $("excBlocks");
+  if (excBlocksEl) excBlocksEl.addEventListener("click", function (ev) {
+    var btn = ev.target.closest ? ev.target.closest("[data-clear-filters]") : null;
+    if (btn) clearFilters();
   });
 
   function setStatus(msg, cls) {
@@ -947,7 +1041,33 @@ REPORT_JS = r"""
     csvInput.value = "";
   });
 
+  // ---------- 드래그 앤 드롭 (v0.7: 페이지 어디에나 끌어다 놓기) ----------
   var dz = $("dropZone");
+  var dropOverlay = $("dropOverlay");
+  var dragDepth = 0;
+  function hasFiles(ev) {
+    var dt = ev.dataTransfer;
+    if (!dt) return false;
+    if (dt.types && Array.prototype.indexOf.call(dt.types, "Files") !== -1) return true;
+    return !!(dt.files && dt.files.length);
+  }
+  function showOverlay(show) {
+    if (!dropOverlay) return;
+    if (show) dropOverlay.removeAttribute("hidden"); else dropOverlay.setAttribute("hidden", "");
+  }
+  function readDroppedFile(f) {
+    if (!f) return;
+    if (!/\.csv$/i.test(f.name) && String(f.type || "").indexOf("csv") === -1) {
+      var err = csvError("CSV 파일만 불러올 수 있습니다: " + f.name, null, null,
+        "확장자가 .csv 인 전표 파일을 끌어다 놓아 주세요.");
+      renderCsvError(err);
+      setStatus("CSV 오류: " + f.name + " 은(는) CSV 파일이 아닙니다.", "err");
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () { loadCsvText(String(reader.result), f.name); };
+    reader.readAsText(f, "utf-8");
+  }
   ["dragenter", "dragover"].forEach(function (evName) {
     dz.addEventListener(evName, function (ev) { ev.preventDefault(); dz.classList.add("drag"); });
   });
@@ -955,11 +1075,28 @@ REPORT_JS = r"""
     dz.addEventListener(evName, function (ev) { ev.preventDefault(); dz.classList.remove("drag"); });
   });
   dz.addEventListener("drop", function (ev) {
+    dragDepth = 0; showOverlay(false);
     var f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
-    if (!f) return;
-    var reader = new FileReader();
-    reader.onload = function () { loadCsvText(String(reader.result), f.name); };
-    reader.readAsText(f, "utf-8");
+    if (f) readDroppedFile(f);
+  });
+  window.addEventListener("dragenter", function (ev) {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault(); dragDepth++; showOverlay(true);
+  });
+  window.addEventListener("dragover", function (ev) {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault(); showOverlay(true);
+  });
+  window.addEventListener("dragleave", function (ev) {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) showOverlay(false);
+  });
+  window.addEventListener("drop", function (ev) {
+    ev.preventDefault();
+    dragDepth = 0; showOverlay(false);
+    if (dz.contains(ev.target)) return;
+    var f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (f) readDroppedFile(f);
   });
 
   $("resetBtn").addEventListener("click", function () {
@@ -970,7 +1107,7 @@ REPORT_JS = r"""
     state.data = runAll(initialRows);
     clearCsvError();
     render();
-    setStatus("샘플 전표로 되돌렸습니다.", "");
+    setStatus("샘플 전표 데이터로 초기화했습니다 — 샘플(합성) 전표 " + initialRows.length + "건으로 되돌아왔습니다.", "");
   });
 
   // 인쇄 / PDF 저장 (v0.4) — @media print 에서 툴바·관련 데모 바를 숨긴다
@@ -1132,6 +1269,35 @@ def svg_donut(counts: dict[str, int], size: int = 200) -> str:
     return "".join(out)
 
 
+def rule_exception_rates(data: dict) -> list[dict]:
+    """v0.7: 통제 항목별 예외율 — 예외 건수 / 전체 전표 수 (브라우저 JS ruleRates 와 동일)."""
+    total = max(1, data["total_entries"])
+    out = []
+    for rule in RULES:
+        excs = data["results"][rule["id"]]
+        affected = len({e["entry_id"] for e in excs})
+        out.append({
+            "rule_id": rule["id"], "name": rule["name"], "severity": rule["severity"],
+            "exceptions": len(excs), "affected": affected,
+            "rate": len(excs) / total * 100.0,
+            "affected_rate": affected / total * 100.0,
+        })
+    return out
+
+
+def rate_bar_svg(rate: float, width: int = 150, height: int = 12) -> str:
+    """v0.7: 예외율 미니 막대 (0~100% 고정 스케일)."""
+    p = max(0.0, min(100.0, rate))
+    w = width * p / 100.0
+    color = "#b42318" if p >= 20 else ("#f79009" if p >= 10 else "#2f5df5")
+    return (
+        f'<svg class="rate-bar" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
+        f'role="img" aria-label="예외율 {rate:.1f}% 막대" xmlns="http://www.w3.org/2000/svg">'
+        f'<rect x="0" y="0" width="{width}" height="{height}" rx="6" fill="#f2f4f7"/>'
+        f'<rect x="0" y="0" width="{(max(w, 2.0) if p > 0 else 0.0):.1f}" height="{height}" rx="6" fill="{color}"/></svg>'
+    )
+
+
 def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합성) 데이터") -> str:
     sc = data["severity_counts"]
     cards = f"""
@@ -1153,6 +1319,17 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
             f"<td><code>{esc(rule['logic'])}</code></td>"
             f"<td><span class='sev {rule['severity']}'>{SEVERITY_LABEL[rule['severity']]}</span></td>"
             f"<td class='amount'>{len(excs)}</td><td>{status}</td></tr>"
+        )
+
+    rate_rows = []
+    for rr in rule_exception_rates(data):
+        rate_rows.append(
+            f"<tr data-rate-rule='{esc(rr['rule_id'])}'>"
+            f"<td class='nowrap'><strong>{esc(rr['rule_id'])}</strong></td>"
+            f"<td>{esc(rr['name'])}</td>"
+            f"<td><span class='sev {rr['severity']}'>{SEVERITY_LABEL[rr['severity']]}</span></td>"
+            f"<td class='amount'>{rr['exceptions']}건</td><td class='amount'>{rr['affected']}건</td>"
+            f"<td class='rate-cell'>{rate_bar_svg(rr['rate'])}<span class='rate-num'>{rr['rate']:.1f}%</span></td></tr>"
         )
 
     blocks = []
@@ -1183,7 +1360,12 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
             "<th>적요</th><th>작성/승인/전기</th><th>예외 사유</th>"
             "</tr></thead><tbody>" + rows_html + "</tbody></table></div></div>"
         )
-    blocks_html = "\n".join(blocks) if blocks else "<p class='note'>예외가 발견되지 않았습니다.</p>"
+    blocks_html = "\n".join(blocks) if blocks else (
+        "<div class='empty-state' id='excEmpty' data-empty='true'>"
+        "<p><span class='empty-title'>표시할 예외가 없습니다 — 필터 결과 0건</span>"
+        "현재 필터(전체)에 해당하는 예외 건이 없습니다. 통제와 심각도 조합을 바꾸거나 필터를 초기화해 보세요.</p>"
+        "<button type='button' class='btn' id='emptyClearBtn' data-clear-filters='1'>통제·심각도 필터 초기화</button></div>"
+    )
 
     legend = "".join(
         f'<div class="sev-row"><span class="sev-dot" style="background:{SEVERITY_COLOR[k]}"></span>'
@@ -1223,7 +1405,7 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
 <body>
 <header class="top">
   <div class="wrap">
-    <p class="eyebrow">ICFR · Internal Control over Financial Reporting — Demo · v0.6</p>
+    <p class="eyebrow">ICFR · Internal Control over Financial Reporting — Demo · v0.7</p>
     <h1>ICFR 내부통제 전표 이상치·SoD 점검 리포트 <span class="tag">샘플 데이터</span></h1>
     <p class="sub" id="subline">대상 기간 {esc(data['date_from'])} ~ {esc(data['date_to'])} · 전표 {data['total_entries']}건 전수 테스트 · 규칙 {len(RULES)}종 · <span class="tag">{esc(dataset_label)}</span></p>
   </div>
@@ -1242,10 +1424,11 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
     <div class="toolbar" style="margin-bottom:12px">
       <div id="ruleChips" style="display:flex;gap:8px;flex-wrap:wrap">{chips}</div>
       <div id="severityChips" role="group" aria-label="심각도별 예외 요약 카운트 칩" style="display:flex;gap:8px;flex-wrap:wrap"></div>
-      <div class="dropzone" id="dropZone">
-        <span>전표 CSV를 여기로 끌어다 놓거나</span>
+      <button type="button" class="btn ghost" id="clearFiltersBtn" title="통제 필터와 심각도 필터를 한 번에 모두 전체로 되돌립니다">필터 초기화 (통제·심각도)</button>
+      <div class="dropzone" id="dropZone" data-dropzone="csv">
+        <span>전표 CSV를 여기로 끌어다 놓거나 (페이지 어디에나 드롭 가능)</span>
         <button type="button" class="btn" id="csvPickBtn">CSV 파일 선택</button>
-        <button type="button" class="btn ghost" id="resetBtn">샘플로 되돌리기</button>
+        <button type="button" class="btn ghost" id="resetBtn" title="불러온 CSV를 버리고 초기 샘플(합성) 전표로 되돌립니다">샘플 데이터로 초기화</button>
         <button type="button" class="btn ghost" id="templateBtn" title="헤더와 합성 샘플 전표 8건이 든 CSV를 내려받아 바로 다시 업로드해 볼 수 있습니다">샘플 전표 CSV 다운로드</button>
         <button type="button" class="btn ghost" id="exportExcBtn" title="현재 필터의 예외 건만 UTF-8 BOM CSV로 내보냅니다">예외 건 CSV 내보내기</button>
         <button type="button" class="btn ghost" id="copySummaryBtn" title="현재 필터 기준 테스트 리포트 요약을 클립보드로 복사합니다">테스트 리포트 요약 복사</button>
@@ -1253,7 +1436,9 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
         <input type="file" id="csvInput" class="sr-only" accept=".csv,text/csv" aria-label="전표 CSV 파일 선택">
       </div>
     </div>
+    <p class="filter-summary" id="filterSummary" role="status" aria-live="polite"></p>
     <p class="status" id="csvStatus">샘플 데이터 표시 중 — 같은 컬럼의 전표 CSV를 선택하거나 끌어다 놓으면 5개 통제 규칙을 브라우저에서 바로 실행합니다.</p>
+    <p class="drop-hint" id="dropHint">.csv 전표 파일을 이 영역 또는 페이지 어디에나 끌어다 놓으면 브라우저 안에서 바로 검증·재실행합니다 (파일은 어디로도 전송되지 않음).</p>
     <div class="csv-error" id="csvError" role="alert" hidden></div>
     <p class="copy-msg" id="copyMsg" role="status" aria-live="polite"></p>
     <div class="table-wrap" style="margin-top:12px">
@@ -1263,6 +1448,16 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
       </table>
     </div>
     <p class="note">모든 수치는 합성(synthetic) 샘플 데이터에서 생성된 데모 결과입니다.</p>
+  </section>
+  <section class="panel">
+    <h2>통제 항목별 예외율</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>통제</th><th>통제명</th><th>심각도</th><th class="amount">예외 건수</th><th class="amount">예외 전표(고유)</th><th>예외율 (미니 막대)</th></tr></thead>
+        <tbody id="ruleRateBody">{''.join(rate_rows)}</tbody>
+      </table>
+    </div>
+    <p class="note">예외율 = 통제별 예외 건수 ÷ 전체 전표 수. 막대는 0~100% 고정 스케일(파랑 &lt;10% · 주황 10~20% · 빨강 ≥20%). 같은 전표가 여러 통제에 걸리면 통제별 건수에는 각각 중복 포함됩니다.</p>
   </section>
   <section class="panel">
     <h2>예외 상세</h2>
@@ -1289,6 +1484,7 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
   </footer>
 </main>
 <script id="initialJournal" type="application/json">{payload}</script>
+<div class="drop-overlay" id="dropOverlay" hidden aria-hidden="true"><div class="drop-overlay-box">전표 CSV 파일을 놓으면 바로 불러옵니다 (.csv)</div></div>
 <script>{js}</script>
 </body>
 </html>
