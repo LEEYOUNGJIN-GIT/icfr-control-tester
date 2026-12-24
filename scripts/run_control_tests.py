@@ -777,7 +777,7 @@ REPORT_JS = r"""
   var SEV_COLOR = {high: "#b42318", medium: "#f79009", low: "#2f5df5"};
 
   var initialRows = JSON.parse(document.getElementById("initialJournal").textContent);
-  var state = { rows: initialRows, rule: "all", severity: "all", dataset: "샘플(합성) 데이터", data: null };
+  var state = { rows: initialRows, rule: "all", severity: "all", dataset: __DATASET_JSON__, data: null };
 
   function esc(v) {
     return String(v).replace(/[&<>"']/g, function (c) {
@@ -1787,7 +1787,9 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
     prior_payload = comparison_prior_payload(comparison)
     prior_json = (json.dumps(prior_payload, ensure_ascii=False).replace("</", "<\\/")
                   if prior_payload is not None else "null")
+    dataset_json = json.dumps(dataset_label, ensure_ascii=False)
     js = (REPORT_JS
+          .replace("__DATASET_JSON__", dataset_json)
           .replace("__RULES_JSON__", rules_json)
           .replace("__THRESHOLDS_JSON__", thresholds_json)
           .replace("__NEAR_JSON__", repr(cfg["near_threshold_ratio"]))

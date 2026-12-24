@@ -218,7 +218,7 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
   var SEV_COLOR = {high: "#b42318", medium: "#f79009", low: "#2f5df5"};
 
   var initialRows = JSON.parse(document.getElementById("initialJournal").textContent);
-  var state = { rows: initialRows, rule: "all", severity: "all", dataset: "샘플(합성) 데이터", data: null };
+  var state = { rows: initialRows, rule: "all", severity: "all", dataset: "샘플(합성) 데이터 · 전기 대비 (sample_journal_prior.csv)", data: null };
 
   function esc(v) {
     return String(v).replace(/[&<>"']/g, function (c) {
