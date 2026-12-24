@@ -37,6 +37,12 @@ td.nowrap{white-space:nowrap}
 .sev.high{background:#fdecea;color:#b42318}
 .sev.medium{background:#fef4e6;color:#b54708}
 .sev.low{background:#eef2ff;color:#3538cd}
+.cmp{display:inline-block;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;white-space:nowrap;margin-left:4px}
+.cmp.new{background:#e0f2fe;color:#0369a1}
+.cmp.recurring{background:#fef4e6;color:#b54708}
+.cmp.resolved{background:#e7f6ee;color:#067647}
+.cmp.none{background:#f2f4f7;color:#475467}
+.prior-lists{margin-top:6px}
 .rule-block{margin-top:14px}
 .rule-block h3{margin:0 0 6px;font-size:13px;color:#3538cd}
 .rule-block .logic{margin:0 0 8px;font-size:12px;color:#667085}
@@ -94,9 +100,9 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
 <body>
 <header class="top">
   <div class="wrap">
-    <p class="eyebrow">ICFR · Internal Control over Financial Reporting — Demo · v0.7</p>
+    <p class="eyebrow">ICFR · Internal Control over Financial Reporting — Demo · v0.8</p>
     <h1>ICFR 내부통제 전표 이상치·SoD 점검 리포트 <span class="tag">샘플 데이터</span></h1>
-    <p class="sub" id="subline">대상 기간 2026-11-05 ~ 2026-12-25 · 전표 40건 전수 테스트 · 규칙 5종 · <span class="tag">샘플(합성) 데이터</span></p>
+    <p class="sub" id="subline">대상 기간 2026-11-05 ~ 2026-12-25 · 전표 40건 전수 테스트 · 규칙 5종 · <span class="tag">샘플(합성) 데이터 · 전기 대비 (sample_journal_prior.csv)</span></p>
   </div>
 </header>
 <main class="wrap">
@@ -155,14 +161,19 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
     </div>
     <p class="note">예외율 = 통제별 예외 건수 ÷ 전체 전표 수. 막대는 0~100% 고정 스케일(파랑 &lt;10% · 주황 10~20% · 빨강 ≥20%). 같은 전표가 여러 통제에 걸리면 통제별 건수에는 각각 중복 포함됩니다.</p>
   </section>
+  <section class="panel" id="priorPanel">
+    <h2>전기 대비 예외 — 신규 · 해소 · 반복</h2>
+    <p class="note">전기 전표 CSV(<code>--prior-input</code>)와 예외 지문을 대조합니다. <strong>신규(New)</strong> = 전기에는 없던 예외 · <strong>반복(Recurring)</strong> = 전기·당기 모두 발생 · <strong>해소(Resolved)</strong> = 전기에는 있었으나 당기에 미발생. 지문은 규칙별 핵심 속성(SoD 동일인 조합 · 주말/공휴일 종류 · 거래처+금액 · 한도 유형 · 거래처+계정)으로 만듭니다.</p>
+    <div id="priorPanelBody"><div class="cards" id="priorCards"><div class="card"><p class="label">신규 예외 (New)</p><p class="value">4건</p><p class="sub">전기에는 없던 예외</p></div><div class="card"><p class="label">반복 예외 (Recurring)</p><p class="value">10건</p><p class="sub">전기·당기 모두 발생</p></div><div class="card"><p class="label">해소 예외 (Resolved)</p><p class="value">6건</p><p class="sub">전기 기준 · 당기 미발생</p></div></div><div class='table-wrap'><table id='priorRuleTable'><thead><tr><th>통제</th><th>통제명</th><th class='amount'>전기 예외</th><th class='amount'>당기 예외</th><th class='amount'>신규</th><th class='amount'>반복</th><th class='amount'>해소</th><th>판정</th></tr></thead><tbody><tr data-prior-rule='CT-01'><td class='nowrap'><strong>CT-01</strong></td><td>직무분리(SoD) 위반</td><td class='amount'>3건</td><td class='amount'>3건</td><td class='amount'>1건</td><td class='amount'>2건</td><td class='amount'>1건</td><td><span class='cmp recurring'>반복</span></td></tr><tr data-prior-rule='CT-02'><td class='nowrap'><strong>CT-02</strong></td><td>주말·공휴일 전기</td><td class='amount'>2건</td><td class='amount'>3건</td><td class='amount'>2건</td><td class='amount'>1건</td><td class='amount'>1건</td><td><span class='cmp recurring'>반복</span></td></tr><tr data-prior-rule='CT-03'><td class='nowrap'><strong>CT-03</strong></td><td>중복 전표(중복 매입)</td><td class='amount'>4건</td><td class='amount'>2건</td><td class='amount'>0건</td><td class='amount'>2건</td><td class='amount'>2건</td><td><span class='cmp recurring'>반복</span></td></tr><tr data-prior-rule='CT-04'><td class='nowrap'><strong>CT-04</strong></td><td>승인 한도 우회</td><td class='amount'>4건</td><td class='amount'>4건</td><td class='amount'>0건</td><td class='amount'>4건</td><td class='amount'>1건</td><td><span class='cmp recurring'>반복</span></td></tr><tr data-prior-rule='CT-05'><td class='nowrap'><strong>CT-05</strong></td><td>증빙 미첨부</td><td class='amount'>2건</td><td class='amount'>2건</td><td class='amount'>1건</td><td class='amount'>1건</td><td class='amount'>1건</td><td><span class='cmp recurring'>반복</span></td></tr></tbody></table></div><div class='prior-lists' id='priorLists'><div class='rule-block' data-prior-list='new'><h3>신규 예외 (New) — 4건</h3><div class='table-wrap'><table><thead><tr><th>통제</th><th>전표번호</th><th>전기일</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>CT-01</strong></td><td class='nowrap'><strong>JE-2026-0031</strong></td><td class='nowrap'>2026-12-03</td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>1,812,000원</td><td>동일인 중복: 작성자=전기자(E1010)</td></tr><tr><td class='nowrap'><strong>CT-02</strong></td><td class='nowrap'><strong>JE-2026-0024</strong></td><td class='nowrap'>2026-12-25</td><td>6300 소모품비</td><td>V-1001 한빛사무용품</td><td class='amount'>437,000원</td><td>공휴일 전기(2026-12-25 성탄절)</td></tr><tr><td class='nowrap'><strong>CT-02</strong></td><td class='nowrap'><strong>JE-2026-0035</strong></td><td class='nowrap'>2026-12-06</td><td>6800 통신비</td><td>V-1002 가온물류</td><td class='amount'>176,000원</td><td>일요일 전기(2026-12-06)</td></tr><tr><td class='nowrap'><strong>CT-05</strong></td><td class='nowrap'><strong>JE-2026-0036</strong></td><td class='nowrap'>2026-11-05</td><td>6500 광고선전비</td><td>V-1005 대한여행사</td><td class='amount'>5,346,000원</td><td>증빙 미첨부 (금액 5,346,000원 ≥ 기준 100,000원)</td></tr></tbody></table></div></div><div class='rule-block' data-prior-list='recurring'><h3>반복 예외 (Recurring) — 10건</h3><div class='table-wrap'><table><thead><tr><th>통제</th><th>전표번호</th><th>전기일</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>CT-01</strong></td><td class='nowrap'><strong>JE-2026-0007</strong></td><td class='nowrap'>2026-12-01</td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>2,926,000원</td><td>동일인 중복: 작성자=승인자(E1002)</td></tr><tr><td class='nowrap'><strong>CT-01</strong></td><td class='nowrap'><strong>JE-2026-0019</strong></td><td class='nowrap'>2026-12-02</td><td>6800 통신비</td><td>V-1002 가온물류</td><td class='amount'>122,000원</td><td>동일인 중복: 승인자=전기자(E1009)</td></tr><tr><td class='nowrap'><strong>CT-02</strong></td><td class='nowrap'><strong>JE-2026-0012</strong></td><td class='nowrap'>2026-11-14</td><td>6500 광고선전비</td><td>V-1005 대한여행사</td><td class='amount'>2,278,000원</td><td>토요일 전기(2026-11-14)</td></tr><tr><td class='nowrap'><strong>CT-03</strong></td><td class='nowrap'><strong>JE-2026-0021</strong></td><td class='nowrap'>2026-12-03</td><td>6400 지급수수료</td><td>V-1003 미래전산</td><td class='amount'>2,480,000원</td><td>동일 조합 2건: JE-2026-0021, JE-2026-0022 (V-1003, 2,480,000원, 2026-12-03)</td></tr><tr><td class='nowrap'><strong>CT-03</strong></td><td class='nowrap'><strong>JE-2026-0022</strong></td><td class='nowrap'>2026-12-03</td><td>6400 지급수수료</td><td>V-1003 미래전산</td><td class='amount'>2,480,000원</td><td>동일 조합 2건: JE-2026-0021, JE-2026-0022 (V-1003, 2,480,000원, 2026-12-03)</td></tr><tr><td class='nowrap'><strong>CT-04</strong></td><td class='nowrap'><strong>JE-2026-0017</strong></td><td class='nowrap'>2026-11-24</td><td>6600 외주용역비</td><td>V-1004 세종인쇄</td><td class='amount'>4,736,000원</td><td>한도 직전 구간: LEVEL 1→2 임계값 5,000,000원의 94.7% — 분할 승인 여부 확인</td></tr><tr><td class='nowrap'><strong>CT-04</strong></td><td class='nowrap'><strong>JE-2026-0028</strong></td><td class='nowrap'>2026-11-20</td><td>6500 광고선전비</td><td>V-1005 대한여행사</td><td class='amount'>4,860,000원</td><td>한도 직전 구간: LEVEL 1→2 임계값 5,000,000원의 97.2% — 분할 승인 여부 확인</td></tr><tr><td class='nowrap'><strong>CT-04</strong></td><td class='nowrap'><strong>JE-2026-0033</strong></td><td class='nowrap'>2026-12-11</td><td>6600 외주용역비</td><td>V-1004 세종인쇄</td><td class='amount'>8,400,000원</td><td>승인 단계 부족: 8,400,000원은 LEVEL 2 이상 필요, 실제 LEVEL 1</td></tr><tr><td class='nowrap'><strong>CT-04</strong></td><td class='nowrap'><strong>JE-2026-0039</strong></td><td class='nowrap'>2026-11-18</td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>18,600,000원</td><td>한도 직전 구간: LEVEL 2→3 임계값 20,000,000원의 93.0% — 분할 승인 여부 확인</td></tr><tr><td class='nowrap'><strong>CT-05</strong></td><td class='nowrap'><strong>JE-2026-0015</strong></td><td class='nowrap'>2026-11-16</td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>2,798,000원</td><td>증빙 미첨부 (금액 2,798,000원 ≥ 기준 100,000원)</td></tr></tbody></table></div></div><div class='rule-block' data-prior-list='resolved'><h3>해소 예외 (Resolved · 전기 기준) — 6건</h3><div class='table-wrap'><table><thead><tr><th>통제</th><th>전표번호</th><th>전기일</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>CT-01</strong></td><td class='nowrap'><strong>JE-2026-P0003</strong></td><td class='nowrap'>2026-09-02</td><td>6400 지급수수료</td><td>V-1003 미래전산</td><td class='amount'>1,050,000원</td><td>동일인 중복: 작성자=승인자(E1005)</td></tr><tr><td class='nowrap'><strong>CT-02</strong></td><td class='nowrap'><strong>JE-2026-P0005</strong></td><td class='nowrap'>2026-10-05</td><td>6100 복리후생비</td><td>V-1008 우리교육원</td><td class='amount'>760,000원</td><td>공휴일 전기(2026-10-05 대체공휴일(개천절))</td></tr><tr><td class='nowrap'><strong>CT-03</strong></td><td class='nowrap'><strong>JE-2026-P0008</strong></td><td class='nowrap'>2026-09-22</td><td>6500 광고선전비</td><td>V-1005 대한여행사</td><td class='amount'>1,250,000원</td><td>동일 조합 2건: JE-2026-P0008, JE-2026-P0009 (V-1005, 1,250,000원, 2026-09-22)</td></tr><tr><td class='nowrap'><strong>CT-03</strong></td><td class='nowrap'><strong>JE-2026-P0009</strong></td><td class='nowrap'>2026-09-22</td><td>6500 광고선전비</td><td>V-1005 대한여행사</td><td class='amount'>1,250,000원</td><td>동일 조합 2건: JE-2026-P0008, JE-2026-P0009 (V-1005, 1,250,000원, 2026-09-22)</td></tr><tr><td class='nowrap'><strong>CT-04</strong></td><td class='nowrap'><strong>JE-2026-P0013</strong></td><td class='nowrap'>2026-08-26</td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>25,000,000원</td><td>승인 단계 부족: 25,000,000원은 LEVEL 3 이상 필요, 실제 LEVEL 2</td></tr><tr><td class='nowrap'><strong>CT-05</strong></td><td class='nowrap'><strong>JE-2026-P0015</strong></td><td class='nowrap'>2026-09-03</td><td>6600 외주용역비</td><td>V-1004 세종인쇄</td><td class='amount'>2,100,000원</td><td>증빙 미첨부 (금액 2,100,000원 ≥ 기준 100,000원)</td></tr></tbody></table></div></div></div></div>
+  </section>
   <section class="panel">
     <h2>예외 상세</h2>
     <div id="excBlocks">
-    <div class='rule-block' data-rule='CT-01'><h3>CT-01 · 직무분리(SoD) 위반 — 3건</h3><p class='logic'>전표 작성자·승인자·전기자 중 둘 이상이 같은 사람인지 검사 (prepared_by = approved_by 또는 approved_by = posted_by 또는 prepared_by = posted_by)</p><div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>심각도</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>JE-2026-0007</strong></td><td class='nowrap'>2026-12-01</td><td><span class='sev high'>높음</span></td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>2,926,000원</td><td>월간 전문가 자문 수수료</td><td class='nowrap'>E1002 / E1002 / E1010</td><td>동일인 중복: 작성자=승인자(E1002)</td></tr><tr><td class='nowrap'><strong>JE-2026-0019</strong></td><td class='nowrap'>2026-12-02</td><td><span class='sev high'>높음</span></td><td>6800 통신비</td><td>V-1002 가온물류</td><td class='amount'>122,000원</td><td>사내 전용 회선 이용료</td><td class='nowrap'>E1005 / E1009 / E1009</td><td>동일인 중복: 승인자=전기자(E1009)</td></tr><tr><td class='nowrap'><strong>JE-2026-0031</strong></td><td class='nowrap'>2026-12-03</td><td><span class='sev high'>높음</span></td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>1,812,000원</td><td>월간 전문가 자문 수수료</td><td class='nowrap'>E1010 / E1007 / E1010</td><td>동일인 중복: 작성자=전기자(E1010)</td></tr></tbody></table></div></div>
-<div class='rule-block' data-rule='CT-02'><h3>CT-02 · 주말·공휴일 전기 — 3건</h3><p class='logic'>토·일요일 또는 공휴일에 전기된 전표 검사 (posting_date.weekday() ∈ {토, 일} 또는 공휴일 목록)</p><div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>심각도</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>JE-2026-0012</strong></td><td class='nowrap'>2026-11-14</td><td><span class='sev low'>낮음</span></td><td>6500 광고선전비</td><td>V-1005 대한여행사</td><td class='amount'>2,278,000원</td><td>온라인 캠페인 집행</td><td class='nowrap'>E1003 / E1006 / E1009</td><td>토요일 전기(2026-11-14)</td></tr><tr><td class='nowrap'><strong>JE-2026-0024</strong></td><td class='nowrap'>2026-12-25</td><td><span class='sev low'>낮음</span></td><td>6300 소모품비</td><td>V-1001 한빛사무용품</td><td class='amount'>437,000원</td><td>사무 소모품 구입</td><td class='nowrap'>E1005 / E1006 / E1009</td><td>공휴일 전기(2026-12-25 성탄절)</td></tr><tr><td class='nowrap'><strong>JE-2026-0035</strong></td><td class='nowrap'>2026-12-06</td><td><span class='sev low'>낮음</span></td><td>6800 통신비</td><td>V-1002 가온물류</td><td class='amount'>176,000원</td><td>사내 전용 회선 이용료</td><td class='nowrap'>E1001 / E1008 / E1010</td><td>일요일 전기(2026-12-06)</td></tr></tbody></table></div></div>
-<div class='rule-block' data-rule='CT-03'><h3>CT-03 · 중복 전표(중복 매입) — 2건</h3><p class='logic'>거래처·금액·전기일이 모두 같은 전표가 2건 이상인지 검사 ((vendor_id, amount_krw, posting_date) 그룹 크기 ≥ 2)</p><div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>심각도</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>JE-2026-0021</strong></td><td class='nowrap'>2026-12-03</td><td><span class='sev high'>높음</span></td><td>6400 지급수수료</td><td>V-1003 미래전산</td><td class='amount'>2,480,000원</td><td>IT 장비 유지보수 용역비</td><td class='nowrap'>E1002 / E1006 / E1010</td><td>동일 조합 2건: JE-2026-0021, JE-2026-0022 (V-1003, 2,480,000원, 2026-12-03)</td></tr><tr><td class='nowrap'><strong>JE-2026-0022</strong></td><td class='nowrap'>2026-12-03</td><td><span class='sev high'>높음</span></td><td>6400 지급수수료</td><td>V-1003 미래전산</td><td class='amount'>2,480,000원</td><td>IT 장비 유지보수 용역비</td><td class='nowrap'>E1003 / E1007 / E1009</td><td>동일 조합 2건: JE-2026-0021, JE-2026-0022 (V-1003, 2,480,000원, 2026-12-03)</td></tr></tbody></table></div></div>
-<div class='rule-block' data-rule='CT-04'><h3>CT-04 · 승인 한도 우회 — 4건</h3><p class='logic'>금액 대비 승인 단계가 부족하거나, 승인 임계값의 90% 이상~미만 구간에 걸린 전표 검사 (required_level &gt; approval_level 또는 threshold × 0.9 ≤ amount &lt; threshold)</p><div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>심각도</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>JE-2026-0017</strong></td><td class='nowrap'>2026-11-24</td><td><span class='sev high'>높음</span></td><td>6600 외주용역비</td><td>V-1004 세종인쇄</td><td class='amount'>4,736,000원</td><td>시스템 운영 외주 용역</td><td class='nowrap'>E1003 / E1008 / E1010</td><td>한도 직전 구간: LEVEL 1→2 임계값 5,000,000원의 94.7% — 분할 승인 여부 확인</td></tr><tr><td class='nowrap'><strong>JE-2026-0028</strong></td><td class='nowrap'>2026-11-20</td><td><span class='sev high'>높음</span></td><td>6500 광고선전비</td><td>V-1005 대한여행사</td><td class='amount'>4,860,000원</td><td>온라인 캠페인 집행</td><td class='nowrap'>E1004 / E1007 / E1009</td><td>한도 직전 구간: LEVEL 1→2 임계값 5,000,000원의 97.2% — 분할 승인 여부 확인</td></tr><tr><td class='nowrap'><strong>JE-2026-0033</strong></td><td class='nowrap'>2026-12-11</td><td><span class='sev high'>높음</span></td><td>6600 외주용역비</td><td>V-1004 세종인쇄</td><td class='amount'>8,400,000원</td><td>시스템 운영 외주 용역</td><td class='nowrap'>E1004 / E1006 / E1010</td><td>승인 단계 부족: 8,400,000원은 LEVEL 2 이상 필요, 실제 LEVEL 1</td></tr><tr><td class='nowrap'><strong>JE-2026-0039</strong></td><td class='nowrap'>2026-11-18</td><td><span class='sev high'>높음</span></td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>18,600,000원</td><td>월간 전문가 자문 수수료</td><td class='nowrap'>E1005 / E1006 / E1010</td><td>한도 직전 구간: LEVEL 2→3 임계값 20,000,000원의 93.0% — 분할 승인 여부 확인</td></tr></tbody></table></div></div>
-<div class='rule-block' data-rule='CT-05'><h3>CT-05 · 증빙 미첨부 — 2건</h3><p class='logic'>10만 원 이상 전표 중 증빙 첨부가 N인 전표 검사 (evidence_attached = &#x27;N&#x27; and amount_krw ≥ 100,000)</p><div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>심각도</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>JE-2026-0015</strong></td><td class='nowrap'>2026-11-16</td><td><span class='sev medium'>중간</span></td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>2,798,000원</td><td>월간 전문가 자문 수수료</td><td class='nowrap'>E1001 / E1006 / E1010</td><td>증빙 미첨부 (금액 2,798,000원 ≥ 기준 100,000원)</td></tr><tr><td class='nowrap'><strong>JE-2026-0036</strong></td><td class='nowrap'>2026-11-05</td><td><span class='sev medium'>중간</span></td><td>6500 광고선전비</td><td>V-1005 대한여행사</td><td class='amount'>5,346,000원</td><td>온라인 캠페인 집행</td><td class='nowrap'>E1002 / E1006 / E1009</td><td>증빙 미첨부 (금액 5,346,000원 ≥ 기준 100,000원)</td></tr></tbody></table></div></div>
+    <div class='rule-block' data-rule='CT-01'><h3>CT-01 · 직무분리(SoD) 위반 — 3건</h3><p class='logic'>전표 작성자·승인자·전기자 중 둘 이상이 같은 사람인지 검사 (prepared_by = approved_by 또는 approved_by = posted_by 또는 prepared_by = posted_by)</p><div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>심각도</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>JE-2026-0007</strong> <span class='cmp recurring'>반복</span></td><td class='nowrap'>2026-12-01</td><td><span class='sev high'>높음</span></td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>2,926,000원</td><td>월간 전문가 자문 수수료</td><td class='nowrap'>E1002 / E1002 / E1010</td><td>동일인 중복: 작성자=승인자(E1002)</td></tr><tr><td class='nowrap'><strong>JE-2026-0019</strong> <span class='cmp recurring'>반복</span></td><td class='nowrap'>2026-12-02</td><td><span class='sev high'>높음</span></td><td>6800 통신비</td><td>V-1002 가온물류</td><td class='amount'>122,000원</td><td>사내 전용 회선 이용료</td><td class='nowrap'>E1005 / E1009 / E1009</td><td>동일인 중복: 승인자=전기자(E1009)</td></tr><tr><td class='nowrap'><strong>JE-2026-0031</strong> <span class='cmp new'>신규</span></td><td class='nowrap'>2026-12-03</td><td><span class='sev high'>높음</span></td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>1,812,000원</td><td>월간 전문가 자문 수수료</td><td class='nowrap'>E1010 / E1007 / E1010</td><td>동일인 중복: 작성자=전기자(E1010)</td></tr></tbody></table></div></div>
+<div class='rule-block' data-rule='CT-02'><h3>CT-02 · 주말·공휴일 전기 — 3건</h3><p class='logic'>토·일요일 또는 공휴일에 전기된 전표 검사 (posting_date.weekday() ∈ {토, 일} 또는 공휴일 목록)</p><div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>심각도</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>JE-2026-0012</strong> <span class='cmp recurring'>반복</span></td><td class='nowrap'>2026-11-14</td><td><span class='sev low'>낮음</span></td><td>6500 광고선전비</td><td>V-1005 대한여행사</td><td class='amount'>2,278,000원</td><td>온라인 캠페인 집행</td><td class='nowrap'>E1003 / E1006 / E1009</td><td>토요일 전기(2026-11-14)</td></tr><tr><td class='nowrap'><strong>JE-2026-0024</strong> <span class='cmp new'>신규</span></td><td class='nowrap'>2026-12-25</td><td><span class='sev low'>낮음</span></td><td>6300 소모품비</td><td>V-1001 한빛사무용품</td><td class='amount'>437,000원</td><td>사무 소모품 구입</td><td class='nowrap'>E1005 / E1006 / E1009</td><td>공휴일 전기(2026-12-25 성탄절)</td></tr><tr><td class='nowrap'><strong>JE-2026-0035</strong> <span class='cmp new'>신규</span></td><td class='nowrap'>2026-12-06</td><td><span class='sev low'>낮음</span></td><td>6800 통신비</td><td>V-1002 가온물류</td><td class='amount'>176,000원</td><td>사내 전용 회선 이용료</td><td class='nowrap'>E1001 / E1008 / E1010</td><td>일요일 전기(2026-12-06)</td></tr></tbody></table></div></div>
+<div class='rule-block' data-rule='CT-03'><h3>CT-03 · 중복 전표(중복 매입) — 2건</h3><p class='logic'>거래처·금액·전기일이 모두 같은 전표가 2건 이상인지 검사 ((vendor_id, amount_krw, posting_date) 그룹 크기 ≥ 2)</p><div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>심각도</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>JE-2026-0021</strong> <span class='cmp recurring'>반복</span></td><td class='nowrap'>2026-12-03</td><td><span class='sev high'>높음</span></td><td>6400 지급수수료</td><td>V-1003 미래전산</td><td class='amount'>2,480,000원</td><td>IT 장비 유지보수 용역비</td><td class='nowrap'>E1002 / E1006 / E1010</td><td>동일 조합 2건: JE-2026-0021, JE-2026-0022 (V-1003, 2,480,000원, 2026-12-03)</td></tr><tr><td class='nowrap'><strong>JE-2026-0022</strong> <span class='cmp recurring'>반복</span></td><td class='nowrap'>2026-12-03</td><td><span class='sev high'>높음</span></td><td>6400 지급수수료</td><td>V-1003 미래전산</td><td class='amount'>2,480,000원</td><td>IT 장비 유지보수 용역비</td><td class='nowrap'>E1003 / E1007 / E1009</td><td>동일 조합 2건: JE-2026-0021, JE-2026-0022 (V-1003, 2,480,000원, 2026-12-03)</td></tr></tbody></table></div></div>
+<div class='rule-block' data-rule='CT-04'><h3>CT-04 · 승인 한도 우회 — 4건</h3><p class='logic'>금액 대비 승인 단계가 부족하거나, 승인 임계값의 90% 이상~미만 구간에 걸린 전표 검사 (required_level &gt; approval_level 또는 threshold × 0.9 ≤ amount &lt; threshold)</p><div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>심각도</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>JE-2026-0017</strong> <span class='cmp recurring'>반복</span></td><td class='nowrap'>2026-11-24</td><td><span class='sev high'>높음</span></td><td>6600 외주용역비</td><td>V-1004 세종인쇄</td><td class='amount'>4,736,000원</td><td>시스템 운영 외주 용역</td><td class='nowrap'>E1003 / E1008 / E1010</td><td>한도 직전 구간: LEVEL 1→2 임계값 5,000,000원의 94.7% — 분할 승인 여부 확인</td></tr><tr><td class='nowrap'><strong>JE-2026-0028</strong> <span class='cmp recurring'>반복</span></td><td class='nowrap'>2026-11-20</td><td><span class='sev high'>높음</span></td><td>6500 광고선전비</td><td>V-1005 대한여행사</td><td class='amount'>4,860,000원</td><td>온라인 캠페인 집행</td><td class='nowrap'>E1004 / E1007 / E1009</td><td>한도 직전 구간: LEVEL 1→2 임계값 5,000,000원의 97.2% — 분할 승인 여부 확인</td></tr><tr><td class='nowrap'><strong>JE-2026-0033</strong> <span class='cmp recurring'>반복</span></td><td class='nowrap'>2026-12-11</td><td><span class='sev high'>높음</span></td><td>6600 외주용역비</td><td>V-1004 세종인쇄</td><td class='amount'>8,400,000원</td><td>시스템 운영 외주 용역</td><td class='nowrap'>E1004 / E1006 / E1010</td><td>승인 단계 부족: 8,400,000원은 LEVEL 2 이상 필요, 실제 LEVEL 1</td></tr><tr><td class='nowrap'><strong>JE-2026-0039</strong> <span class='cmp recurring'>반복</span></td><td class='nowrap'>2026-11-18</td><td><span class='sev high'>높음</span></td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>18,600,000원</td><td>월간 전문가 자문 수수료</td><td class='nowrap'>E1005 / E1006 / E1010</td><td>한도 직전 구간: LEVEL 2→3 임계값 20,000,000원의 93.0% — 분할 승인 여부 확인</td></tr></tbody></table></div></div>
+<div class='rule-block' data-rule='CT-05'><h3>CT-05 · 증빙 미첨부 — 2건</h3><p class='logic'>10만 원 이상 전표 중 증빙 첨부가 N인 전표 검사 (evidence_attached = &#x27;N&#x27; and amount_krw ≥ 100,000)</p><div class='table-wrap'><table><thead><tr><th>전표번호</th><th>전기일</th><th>심각도</th><th>계정</th><th>거래처</th><th class='amount'>금액</th><th>적요</th><th>작성/승인/전기</th><th>예외 사유</th></tr></thead><tbody><tr><td class='nowrap'><strong>JE-2026-0015</strong> <span class='cmp recurring'>반복</span></td><td class='nowrap'>2026-11-16</td><td><span class='sev medium'>중간</span></td><td>6400 지급수수료</td><td>V-1006 청솔컨설팅</td><td class='amount'>2,798,000원</td><td>월간 전문가 자문 수수료</td><td class='nowrap'>E1001 / E1006 / E1010</td><td>증빙 미첨부 (금액 2,798,000원 ≥ 기준 100,000원)</td></tr><tr><td class='nowrap'><strong>JE-2026-0036</strong> <span class='cmp new'>신규</span></td><td class='nowrap'>2026-11-05</td><td><span class='sev medium'>중간</span></td><td>6500 광고선전비</td><td>V-1005 대한여행사</td><td class='amount'>5,346,000원</td><td>온라인 캠페인 집행</td><td class='nowrap'>E1002 / E1006 / E1009</td><td>증빙 미첨부 (금액 5,346,000원 ≥ 기준 100,000원)</td></tr></tbody></table></div></div>
     </div>
   </section>
   <section class="panel">
@@ -199,6 +210,9 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
   var THRESHOLDS = [[5000000, 2, "LEVEL 1→2"], [20000000, 3, "LEVEL 2→3"]];
   var NEAR = 0.9, EVIDENCE_MIN = 100000;
   var HOLIDAYS = {"2026-10-03": "개천절", "2026-10-05": "대체공휴일(개천절)", "2026-10-09": "한글날", "2026-12-25": "성탄절"};
+  var DUP_MIN = 2;
+  var SOD_PAIRS = [["prepared_by", "approved_by"], ["approved_by", "posted_by"], ["prepared_by", "posted_by"]];
+  var PRIOR_EXCEPTIONS = [{"rule_id": "CT-01", "rule_name": "직무분리(SoD) 위반", "entry_id": "JE-2026-P0001", "posting_date": "2026-08-05", "account": "6600 외주용역비", "vendor": "V-1004 세종인쇄", "description": "전기 인쇄물 제작 용역", "amount_krw": 3100000, "detail": "동일인 중복: 작성자=승인자(E1002)", "fingerprint": "CT-01|동일인 중복: 작성자=승인자(E1002)"}, {"rule_id": "CT-01", "rule_name": "직무분리(SoD) 위반", "entry_id": "JE-2026-P0002", "posting_date": "2026-08-12", "account": "6800 통신비", "vendor": "V-1002 가온물류", "description": "월간 전용 회선 이용료", "amount_krw": 420000, "detail": "동일인 중복: 승인자=전기자(E1009)", "fingerprint": "CT-01|동일인 중복: 승인자=전기자(E1009)"}, {"rule_id": "CT-01", "rule_name": "직무분리(SoD) 위반", "entry_id": "JE-2026-P0003", "posting_date": "2026-09-02", "account": "6400 지급수수료", "vendor": "V-1003 미래전산", "description": "자문 수수료", "amount_krw": 1050000, "detail": "동일인 중복: 작성자=승인자(E1005)", "fingerprint": "CT-01|동일인 중복: 작성자=승인자(E1005)"}, {"rule_id": "CT-02", "rule_name": "주말·공휴일 전기", "entry_id": "JE-2026-P0004", "posting_date": "2026-08-08", "account": "6300 소모품비", "vendor": "V-1001 한빛사무용품", "description": "사무 소모품 구입", "amount_krw": 980000, "detail": "토요일 전기(2026-08-08)", "fingerprint": "CT-02|weekend:토요일"}, {"rule_id": "CT-02", "rule_name": "주말·공휴일 전기", "entry_id": "JE-2026-P0005", "posting_date": "2026-10-05", "account": "6100 복리후생비", "vendor": "V-1008 우리교육원", "description": "직원 복리후생 지원", "amount_krw": 760000, "detail": "공휴일 전기(2026-10-05 대체공휴일(개천절))", "fingerprint": "CT-02|holiday:대체공휴일(개천절)"}, {"rule_id": "CT-03", "rule_name": "중복 전표(중복 매입)", "entry_id": "JE-2026-P0006", "posting_date": "2026-09-15", "account": "6400 지급수수료", "vendor": "V-1003 미래전산", "description": "전산 유지보수 용역", "amount_krw": 2480000, "detail": "동일 조합 2건: JE-2026-P0006, JE-2026-P0007 (V-1003, 2,480,000원, 2026-09-15)", "fingerprint": "CT-03|V-1003|2480000"}, {"rule_id": "CT-03", "rule_name": "중복 전표(중복 매입)", "entry_id": "JE-2026-P0007", "posting_date": "2026-09-15", "account": "6400 지급수수료", "vendor": "V-1003 미래전산", "description": "전산 유지보수 용역", "amount_krw": 2480000, "detail": "동일 조합 2건: JE-2026-P0006, JE-2026-P0007 (V-1003, 2,480,000원, 2026-09-15)", "fingerprint": "CT-03|V-1003|2480000"}, {"rule_id": "CT-03", "rule_name": "중복 전표(중복 매입)", "entry_id": "JE-2026-P0008", "posting_date": "2026-09-22", "account": "6500 광고선전비", "vendor": "V-1005 대한여행사", "description": "오프라인 캠페인 집행", "amount_krw": 1250000, "detail": "동일 조합 2건: JE-2026-P0008, JE-2026-P0009 (V-1005, 1,250,000원, 2026-09-22)", "fingerprint": "CT-03|V-1005|1250000"}, {"rule_id": "CT-03", "rule_name": "중복 전표(중복 매입)", "entry_id": "JE-2026-P0009", "posting_date": "2026-09-22", "account": "6500 광고선전비", "vendor": "V-1005 대한여행사", "description": "오프라인 캠페인 집행", "amount_krw": 1250000, "detail": "동일 조합 2건: JE-2026-P0008, JE-2026-P0009 (V-1005, 1,250,000원, 2026-09-22)", "fingerprint": "CT-03|V-1005|1250000"}, {"rule_id": "CT-04", "rule_name": "승인 한도 우회", "entry_id": "JE-2026-P0010", "posting_date": "2026-08-19", "account": "6600 외주용역비", "vendor": "V-1004 세종인쇄", "description": "인쇄물 제작 용역", "amount_krw": 4700000, "detail": "한도 직전 구간: LEVEL 1→2 임계값 5,000,000원의 94.0% — 분할 승인 여부 확인", "fingerprint": "CT-04|near:LEVEL 1→2"}, {"rule_id": "CT-04", "rule_name": "승인 한도 우회", "entry_id": "JE-2026-P0011", "posting_date": "2026-09-09", "account": "6400 지급수수료", "vendor": "V-1006 청솔컨설팅", "description": "전문가 자문 수수료", "amount_krw": 19200000, "detail": "한도 직전 구간: LEVEL 2→3 임계값 20,000,000원의 96.0% — 분할 승인 여부 확인", "fingerprint": "CT-04|near:LEVEL 2→3"}, {"rule_id": "CT-04", "rule_name": "승인 한도 우회", "entry_id": "JE-2026-P0012", "posting_date": "2026-09-16", "account": "6600 외주용역비", "vendor": "V-1004 세종인쇄", "description": "시스템 운영 외주 용역", "amount_krw": 7300000, "detail": "승인 단계 부족: 7,300,000원은 LEVEL 2 이상 필요, 실제 LEVEL 1", "fingerprint": "CT-04|short:LEVEL 2"}, {"rule_id": "CT-04", "rule_name": "승인 한도 우회", "entry_id": "JE-2026-P0013", "posting_date": "2026-08-26", "account": "6400 지급수수료", "vendor": "V-1006 청솔컨설팅", "description": "프로젝트 자문 용역", "amount_krw": 25000000, "detail": "승인 단계 부족: 25,000,000원은 LEVEL 3 이상 필요, 실제 LEVEL 2", "fingerprint": "CT-04|short:LEVEL 3"}, {"rule_id": "CT-05", "rule_name": "증빙 미첨부", "entry_id": "JE-2026-P0014", "posting_date": "2026-08-13", "account": "6400 지급수수료", "vendor": "V-1006 청솔컨설팅", "description": "자문 수수료 (증빙 미비)", "amount_krw": 1800000, "detail": "증빙 미첨부 (금액 1,800,000원 ≥ 기준 100,000원)", "fingerprint": "CT-05|V-1006|6400"}, {"rule_id": "CT-05", "rule_name": "증빙 미첨부", "entry_id": "JE-2026-P0015", "posting_date": "2026-09-03", "account": "6600 외주용역비", "vendor": "V-1004 세종인쇄", "description": "인쇄 제작 용역 (증빙 미비)", "amount_krw": 2100000, "detail": "증빙 미첨부 (금액 2,100,000원 ≥ 기준 100,000원)", "fingerprint": "CT-05|V-1004|6600"}];
   var SEV_ORDER = ["high", "medium", "low"];
   var SEV_LABEL = {high: "높음", medium: "중간", low: "낮음"};
   var SEV_COLOR = {high: "#b42318", medium: "#f79009", low: "#2f5df5"};
@@ -308,7 +322,7 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
   }
 
   // ---------- 5개 통제 규칙 (Python 과 동일 로직) ----------
-  function mkExc(row, ruleId, detail) {
+  function mkExc(row, ruleId, detail, fingerprint) {
     var rule = ruleById(ruleId);
     return {
       rule_id: ruleId, rule_name: rule ? rule.name : ruleId, entry_id: row.entry_id,
@@ -316,18 +330,26 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
       account: row.account_code + " " + row.account_name, cost_center: row.cost_center,
       vendor: row.vendor_id + " " + row.vendor_name, description: row.description,
       amount_krw: row.amount_krw, prepared_by: row.prepared_by, approved_by: row.approved_by,
-      posted_by: row.posted_by, detail: detail
+      posted_by: row.posted_by, detail: detail, fingerprint: fingerprint
     };
   }
+
+  var SOD_ROLE_LABEL = {prepared_by: "작성자", approved_by: "승인자", posted_by: "전기자"};
+  var CMP_LABEL = {new: "신규", recurring: "반복", resolved: "해소"};
 
   function testSod(rows) {
     var out = [];
     rows.forEach(function (r) {
       var pairs = [];
-      if (r.prepared_by && r.prepared_by === r.approved_by) pairs.push("작성자=승인자(" + r.prepared_by + ")");
-      if (r.approved_by && r.approved_by === r.posted_by) pairs.push("승인자=전기자(" + r.approved_by + ")");
-      if (r.prepared_by && r.prepared_by === r.posted_by) pairs.push("작성자=전기자(" + r.prepared_by + ")");
-      if (pairs.length) out.push(mkExc(r, "CT-01", "동일인 중복: " + pairs.join(", ")));
+      SOD_PAIRS.forEach(function (pair) {
+        if (r[pair[0]] && r[pair[0]] === r[pair[1]]) {
+          pairs.push(SOD_ROLE_LABEL[pair[0]] + "=" + SOD_ROLE_LABEL[pair[1]] + "(" + r[pair[0]] + ")");
+        }
+      });
+      if (pairs.length) {
+        var detail = "동일인 중복: " + pairs.join(", ");
+        out.push(mkExc(r, "CT-01", detail, "CT-01|" + detail));
+      }
     });
     return out;
   }
@@ -336,10 +358,10 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
     var out = [];
     rows.forEach(function (r) {
       // JS getUTCDay: 0=일, 6=토 / Python weekday: 5=토, 6=일
-      if (r._weekday === 6) out.push(mkExc(r, "CT-02", "토요일 전기(" + r.posting_date + ")"));
-      else if (r._weekday === 0) out.push(mkExc(r, "CT-02", "일요일 전기(" + r.posting_date + ")"));
+      if (r._weekday === 6) out.push(mkExc(r, "CT-02", "토요일 전기(" + r.posting_date + ")", "CT-02|weekend:토요일"));
+      else if (r._weekday === 0) out.push(mkExc(r, "CT-02", "일요일 전기(" + r.posting_date + ")", "CT-02|weekend:일요일"));
       else if (Object.prototype.hasOwnProperty.call(HOLIDAYS, r.posting_date)) {
-        out.push(mkExc(r, "CT-02", "공휴일 전기(" + r.posting_date + " " + HOLIDAYS[r.posting_date] + ")"));
+        out.push(mkExc(r, "CT-02", "공휴일 전기(" + r.posting_date + " " + HOLIDAYS[r.posting_date] + ")", "CT-02|holiday:" + HOLIDAYS[r.posting_date]));
       }
     });
     return out;
@@ -359,12 +381,13 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
     var out = [];
     keys.forEach(function (k) {
       var members = groups[k];
-      if (members.length < 2) return;
+      if (members.length < DUP_MIN) return;
       members.sort(function (a, b) { return a.entry_id < b.entry_id ? -1 : (a.entry_id > b.entry_id ? 1 : 0); });
       var ids = members.map(function (m) { return m.entry_id; });
       var p = k.split("\u0001");
       var detail = "동일 조합 " + members.length + "건: " + ids.join(", ") + " (" + p[0] + ", " + fmt(+p[1]) + "원, " + p[2] + ")";
-      members.forEach(function (m) { out.push(mkExc(m, "CT-03", detail)); });
+      var fp = "CT-03|" + p[0] + "|" + (+p[1]);
+      members.forEach(function (m) { out.push(mkExc(m, "CT-03", detail, fp)); });
     });
     return out;
   }
@@ -378,18 +401,20 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
   function testApprovalLimit(rows) {
     var out = [];
     rows.forEach(function (r) {
-      var amount = r.amount_krw, notes = [], needed = requiredLevel(amount);
+      var amount = r.amount_krw, notes = [], fpTokens = [], needed = requiredLevel(amount);
       if (r.approval_level < needed) {
         notes.push("승인 단계 부족: " + fmt(amount) + "원은 LEVEL " + needed + " 이상 필요, 실제 LEVEL " + r.approval_level);
+        fpTokens.push("short:LEVEL " + needed);
       }
       THRESHOLDS.forEach(function (t) {
         var lo = Math.floor(t[0] * NEAR);
         if (lo <= amount && amount < t[0]) {
           var ratio = amount / t[0] * 100;
           notes.push("한도 직전 구간: " + t[2] + " 임계값 " + fmt(t[0]) + "원의 " + ratio.toFixed(1) + "% — 분할 승인 여부 확인");
+          fpTokens.push("near:" + t[2]);
         }
       });
-      if (notes.length) out.push(mkExc(r, "CT-04", notes.join(" / ")));
+      if (notes.length) out.push(mkExc(r, "CT-04", notes.join(" / "), "CT-04|" + fpTokens.sort().join("|")));
     });
     return out;
   }
@@ -398,7 +423,7 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
     var out = [];
     rows.forEach(function (r) {
       if (String(r.evidence_attached).toUpperCase() === "N" && r.amount_krw >= EVIDENCE_MIN) {
-        out.push(mkExc(r, "CT-05", "증빙 미첨부 (금액 " + fmt(r.amount_krw) + "원 ≥ 기준 " + fmt(EVIDENCE_MIN) + "원)"));
+        out.push(mkExc(r, "CT-05", "증빙 미첨부 (금액 " + fmt(r.amount_krw) + "원 ≥ 기준 " + fmt(EVIDENCE_MIN) + "원)", "CT-05|" + r.vendor_id + "|" + r.account_code));
       }
     });
     return out;
@@ -421,12 +446,107 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
     var sev = {high: 0, medium: 0, low: 0};
     RULES.forEach(function (rule) { sev[rule.severity] += results[rule.id].length; });
     var dates = rows.map(function (r) { return r.posting_date; }).sort();
-    return {
+    var built = {
       results: results, total_entries: rows.length, total_amount: totalAmount,
       exception_count: allExc.length, flagged_entries: flaggedCount, flagged_amount: flaggedAmount,
       exception_rate: rows.length ? flaggedCount / rows.length * 100 : 0,
       date_from: dates[0], date_to: dates[dates.length - 1], severity_counts: sev
     };
+    built.comparison = computeComparison(built);
+    return built;
+  }
+
+  // ---------- v0.8: 전기 대비 비교 (신규 · 반복 · 해소) ----------
+  function computeComparison(data) {
+    if (!PRIOR_EXCEPTIONS) return null;
+    var curAll = [];
+    RULES.forEach(function (rule) { (data.results[rule.id] || []).forEach(function (e) { curAll.push(e); }); });
+    var priFps = {};
+    PRIOR_EXCEPTIONS.forEach(function (e) { priFps[e.fingerprint] = true; });
+    var newE = [], recE = [];
+    curAll.forEach(function (e) {
+      e.compare_status = priFps[e.fingerprint] ? "recurring" : "new";
+      if (e.compare_status === "new") newE.push(e); else recE.push(e);
+    });
+    var curFps = {};
+    curAll.forEach(function (e) { curFps[e.fingerprint] = true; });
+    var resolved = [];
+    PRIOR_EXCEPTIONS.forEach(function (e) {
+      if (!curFps[e.fingerprint]) {
+        var x = {};
+        for (var k in e) { if (Object.prototype.hasOwnProperty.call(e, k)) x[k] = e[k]; }
+        x.compare_status = "resolved";
+        resolved.push(x);
+      }
+    });
+    var perRule = RULES.map(function (rule) {
+      var curN = (data.results[rule.id] || []).length;
+      var priN = PRIOR_EXCEPTIONS.filter(function (e) { return e.rule_id === rule.id; }).length;
+      var newN = newE.filter(function (e) { return e.rule_id === rule.id; }).length;
+      var recN = recE.filter(function (e) { return e.rule_id === rule.id; }).length;
+      var resN = resolved.filter(function (e) { return e.rule_id === rule.id; }).length;
+      var verdict = (curN === 0 && priN === 0) ? "이상 없음" : ((curN > 0 && priN > 0) ? "반복" : (curN > 0 ? "신규" : "해소"));
+      return {rule_id: rule.id, name: rule.name, severity: rule.severity, current: curN, prior: priN,
+        "new": newN, recurring: recN, resolved: resN, verdict: verdict};
+    });
+    return {available: true,
+      counts: {"new": newE.length, recurring: recE.length, resolved: resolved.length, current: curAll.length, prior: PRIOR_EXCEPTIONS.length},
+      "new": newE, recurring: recE, resolved: resolved, per_rule: perRule};
+  }
+
+  function cmpBadge(status) {
+    if (!status || !CMP_LABEL[status]) return "";
+    return " <span class='cmp " + status + "'>" + CMP_LABEL[status] + "</span>";
+  }
+
+  function priorListHtml(title, key, excs) {
+    var rowsHtml = excs.map(function (e) {
+      return "<tr><td class='nowrap'><strong>" + esc(e.rule_id) + "</strong></td>" +
+        "<td class='nowrap'><strong>" + esc(e.entry_id) + "</strong></td>" +
+        "<td class='nowrap'>" + esc(e.posting_date) + "</td>" +
+        "<td>" + esc(e.account) + "</td><td>" + esc(e.vendor) + "</td>" +
+        "<td class='amount'>" + fmt(e.amount_krw) + "원</td><td>" + esc(e.detail) + "</td></tr>";
+    }).join("");
+    if (!excs.length) return "<div class='rule-block' data-prior-list='" + key + "'><h3>" + title + " — 0건</h3><p class='note'>해당하는 예외가 없습니다.</p></div>";
+    return "<div class='rule-block' data-prior-list='" + key + "'><h3>" + title + " — " + excs.length + "건</h3>" +
+      "<div class='table-wrap'><table><thead><tr><th>통제</th><th>전표번호</th><th>전기일</th><th>계정</th><th>거래처</th>" +
+      "<th class='amount'>금액</th><th>예외 사유</th></tr></thead><tbody>" + rowsHtml + "</tbody></table></div></div>";
+  }
+
+  function priorPanelHtml(cmp) {
+    var c = cmp.counts;
+    var cards = '<div class="cards" id="priorCards">' +
+      '<div class="card"><p class="label">신규 예외 (New)</p><p class="value">' + c["new"] + '건</p><p class="sub">전기에는 없던 예외</p></div>' +
+      '<div class="card"><p class="label">반복 예외 (Recurring)</p><p class="value">' + c.recurring + '건</p><p class="sub">전기·당기 모두 발생</p></div>' +
+      '<div class="card"><p class="label">해소 예외 (Resolved)</p><p class="value">' + c.resolved + '건</p><p class="sub">전기 기준 · 당기 미발생</p></div></div>';
+    var ruleRows = cmp.per_rule.map(function (pr) {
+      var cls = pr.verdict === "반복" ? "recurring" : (pr.verdict === "신규" ? "new" : (pr.verdict === "해소" ? "resolved" : "none"));
+      return "<tr data-prior-rule='" + esc(pr.rule_id) + "'><td class='nowrap'><strong>" + esc(pr.rule_id) + "</strong></td>" +
+        "<td>" + esc(pr.name) + "</td>" +
+        "<td class='amount'>" + pr.prior + "건</td><td class='amount'>" + pr.current + "건</td>" +
+        "<td class='amount'>" + pr["new"] + "건</td><td class='amount'>" + pr.recurring + "건</td><td class='amount'>" + pr.resolved + "건</td>" +
+        "<td><span class='cmp " + cls + "'>" + esc(pr.verdict) + "</span></td></tr>";
+    }).join("");
+    var table = "<div class='table-wrap'><table id='priorRuleTable'><thead><tr><th>통제</th><th>통제명</th>" +
+      "<th class='amount'>전기 예외</th><th class='amount'>당기 예외</th><th class='amount'>신규</th>" +
+      "<th class='amount'>반복</th><th class='amount'>해소</th><th>판정</th></tr></thead><tbody>" + ruleRows + "</tbody></table></div>";
+    var lists = "<div class='prior-lists' id='priorLists'>" +
+      priorListHtml("신규 예외 (New)", "new", cmp["new"]) +
+      priorListHtml("반복 예외 (Recurring)", "recurring", cmp.recurring) +
+      priorListHtml("해소 예외 (Resolved · 전기 기준)", "resolved", cmp.resolved) + "</div>";
+    return cards + table + lists;
+  }
+
+  function renderPriorPanel(cmp) {
+    var body = $("priorPanelBody"), panel = $("priorPanel");
+    if (!body) return;
+    if (cmp && cmp.available) {
+      body.innerHTML = priorPanelHtml(cmp);
+      if (panel) panel.removeAttribute("hidden");
+    } else {
+      body.innerHTML = "";
+      if (panel) panel.setAttribute("hidden", "");
+    }
   }
 
   // ---------- severity donut SVG ----------
@@ -578,7 +698,7 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
       var excs = data.results[rule.id];
       if (!excs.length) return;
       var rowsHtml = excs.map(function (e) {
-        return "<tr><td class='nowrap'><strong>" + esc(e.entry_id) + "</strong></td>" +
+        return "<tr><td class='nowrap'><strong>" + esc(e.entry_id) + "</strong>" + cmpBadge(e.compare_status) + "</td>" +
           "<td class='nowrap'>" + esc(e.posting_date) + "</td>" +
           "<td><span class='sev " + sevOf(e.rule_id) + "'>" + SEV_LABEL[sevOf(e.rule_id)] + "</span></td>" +
           "<td>" + esc(e.account) + "</td><td>" + esc(e.vendor) + "</td>" +
@@ -598,6 +718,7 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
       "<p><span class='empty-title'>표시할 예외가 없습니다 — 필터 결과 0건</span>" +
       "현재 필터(" + esc(filterDescription()) + ")에 해당하는 예외 건이 없습니다. 통제와 심각도 조합을 바꾸거나 필터를 초기화해 보세요.</p>" +
       "<button type='button' class='btn' id='emptyClearBtn' data-clear-filters='1'>통제·심각도 필터 초기화</button></div>";
+    renderPriorPanel(data.comparison || null);
   }
 
   function clearFilters() {
@@ -812,6 +933,10 @@ code{background:#f2f4f7;border-radius:4px;padding:1px 5px;font-size:12px}
     if (ruleId && ruleId !== "all") filters.push("통제 " + ruleId);
     if (severity && severity !== "all") filters.push("심각도 " + (SEV_LABEL[severity] || severity));
     lines.push("필터: " + (filters.length ? filters.join(" · ") : "전체") + " (표시 예외 " + shown + "건)");
+    if (data.comparison && data.comparison.available) {
+      var cc = data.comparison.counts;
+      lines.push("전기 대비: 신규 " + cc["new"] + "건 · 반복 " + cc.recurring + "건 · 해소 " + cc.resolved + "건");
+    }
     lines.push("※ 합성 샘플 데이터 · 브라우저 로컬 계산(업로드 없음)");
     return lines.join("\n");
   }

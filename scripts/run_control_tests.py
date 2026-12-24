@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ICFR·내부통제 전표 이상치 자동 점검 데모 (표준 라이브러리만 사용) — v0.7.
+"""ICFR·내부통제 전표 이상치 자동 점검 데모 (표준 라이브러리만 사용) — v0.8.
 
 `data/sample_journal.csv` (합성 샘플)에 5개 통제 테스트를 수행하고,
 터미널 요약과 함께 `docs/index.html` 예외 리포트를 생성한다.
@@ -39,9 +39,18 @@ v0.7 추가
   · 필터 결과가 0건일 때 빈 상태 안내 상자(현재 필터 설명 + 필터 초기화 버튼)
   · 페이지 어디에나 전표 CSV를 끌어다 놓을 수 있는 전체 화면 드롭 오버레이 + 드롭 안내
 
+v0.8 추가
+  · 규칙 설정 외부화 — 승인 한도 임계값·근접 비율·증빙 기준·중복 최소 건수·공휴일·규칙 메타를
+    `config/rules.json` 에서 읽는다 (`--config` 로 다른 설정 파일 지정, 기본값은 v0.7 과 동일)
+  · ERP 전표 CSV 매핑 스키마 — `docs/ERP_CSV_SCHEMA.md` (더존·SAP → 표준 16컬럼)
+  · 전기 대비 비교 — `--prior-input <전기 CSV>` 로 규칙별 예외 지문을 대조해
+    신규(New) · 반복(Recurring) · 해소(Resolved) 를 리포트와 터미널에 표시한다
+
 사용 예:
     python3 scripts/run_control_tests.py
     python3 scripts/run_control_tests.py --input data/sample_journal.csv --output docs/index.html
+    python3 scripts/run_control_tests.py --prior-input data/sample_journal_prior.csv
+    python3 scripts/run_control_tests.py --config config/rules.json --input data/erp.csv
 """
 from __future__ import annotations
 
@@ -95,23 +104,6 @@ def related_demos_nav(current: str) -> str:
         '  </nav>'
     )
 
-# 승인 한도 정책 (샘플 데모용 설정 — 실제 회사 정책으로 교체)
-#   LEVEL 1: 500만 원 미만 / LEVEL 2: 5,000만 미만(=500만~2,000만 미만) / LEVEL 3: 2,000만 원 이상
-APPROVAL_THRESHOLDS = [
-    (5_000_000, 2, "LEVEL 1→2"),
-    (20_000_000, 3, "LEVEL 2→3"),
-]
-NEAR_THRESHOLD_RATIO = 0.90      # 임계값의 90% 이상 ~ 미만 구간을 "분할 의심"으로 본다
-EVIDENCE_MIN_AMOUNT = 100_000    # 10만 원 이상 전표는 증빙 필수
-
-# 한국 공휴일 (데모 기간 중심, 근사 목록) — 실무에서는 공휴일 API/달력으로 교체
-KR_PUBLIC_HOLIDAYS = {
-    "2026-10-03": "개천절",
-    "2026-10-05": "대체공휴일(개천절)",
-    "2026-10-09": "한글날",
-    "2026-12-25": "성탄절",
-}
-
 SEVERITY_ORDER = ["high", "medium", "low"]
 SEVERITY_LABEL = {"high": "높음", "medium": "중간", "low": "낮음"}
 SEVERITY_COLOR = {"high": "#b42318", "medium": "#f79009", "low": "#2f5df5"}
@@ -123,49 +115,141 @@ EXCEPTION_CSV_COLUMNS = [
     "prepared_by", "approved_by", "posted_by", "detail",
 ]
 
-RULES = [
-    {
-        "id": "CT-01",
-        "name": "직무분리(SoD) 위반",
-        "description": "전표 작성자·승인자·전기자 중 둘 이상이 같은 사람인지 검사",
-        "logic": "prepared_by = approved_by 또는 approved_by = posted_by 또는 prepared_by = posted_by",
-        "severity": "high",
-    },
-    {
-        "id": "CT-02",
-        "name": "주말·공휴일 전기",
-        "description": "토·일요일 또는 공휴일에 전기된 전표 검사",
-        "logic": "posting_date.weekday() ∈ {토, 일} 또는 공휴일 목록",
-        "severity": "low",
-    },
-    {
-        "id": "CT-03",
-        "name": "중복 전표(중복 매입)",
-        "description": "거래처·금액·전기일이 모두 같은 전표가 2건 이상인지 검사",
-        "logic": "(vendor_id, amount_krw, posting_date) 그룹 크기 ≥ 2",
-        "severity": "high",
-    },
-    {
-        "id": "CT-04",
-        "name": "승인 한도 우회",
-        "description": "금액 대비 승인 단계가 부족하거나, 승인 임계값의 90% 이상~미만 구간에 걸린 전표 검사",
-        "logic": "required_level > approval_level 또는 threshold × 0.9 ≤ amount < threshold",
-        "severity": "high",
-    },
-    {
-        "id": "CT-05",
-        "name": "증빙 미첨부",
-        "description": "10만 원 이상 전표 중 증빙 첨부가 N인 전표 검사",
-        "logic": "evidence_attached = 'N' and amount_krw ≥ 100,000",
-        "severity": "medium",
-    },
-]
-RULE_BY_ID = {r["id"]: r for r in RULES}
+# v0.8 — 전기 대비 비교 표시 (신규 · 반복 · 해소)
+CMP_LABEL = {"new": "신규", "recurring": "반복", "resolved": "해소"}
+SOD_ROLE_LABEL = {"prepared_by": "작성자", "approved_by": "승인자", "posted_by": "전기자"}
+
+# v0.8 — 규칙 설정 외부화 (config/rules.json)
+DEFAULT_CONFIG_PATH = REPO_ROOT / "config" / "rules.json"
+SUPPORTED_RULE_IDS = ["CT-01", "CT-02", "CT-03", "CT-04", "CT-05"]
 
 
 class TestError(Exception):
     """사용자에게 그대로 보여 줄 입력 오류."""
 
+
+def _is_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _is_number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def load_config(path=None) -> dict:
+    """규칙 설정(config/rules.json)을 읽어 검증하고 엔진이 쓰는 정규화 딕셔너리로 돌려준다."""
+    p = Path(path) if path else DEFAULT_CONFIG_PATH
+    if not p.is_file():
+        raise TestError(f"규칙 설정 파일을 찾을 수 없습니다: {p}")
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise TestError(f"규칙 설정 파일을 읽을 수 없습니다: {p} ({exc})") from exc
+    if not isinstance(raw, dict):
+        raise TestError(f"규칙 설정은 JSON 객체여야 합니다: {p}")
+
+    rules_raw = raw.get("rules")
+    if not isinstance(rules_raw, list) or not rules_raw:
+        raise TestError("규칙 설정에 rules 배열이 없습니다.")
+    rules: list[dict] = []
+    seen: set[str] = set()
+    for i, r in enumerate(rules_raw, start=1):
+        if not isinstance(r, dict):
+            raise TestError(f"rules[{i}] 가 객체가 아닙니다.")
+        for key in ("id", "name", "description", "logic", "severity"):
+            if not isinstance(r.get(key), str) or not r[key].strip():
+                raise TestError(f"rules[{i}] 에 '{key}' 문자열이 없습니다.")
+        rid = r["id"].strip()
+        if rid not in SUPPORTED_RULE_IDS:
+            raise TestError(f"지원하지 않는 규칙 ID 입니다: {rid} (지원: {', '.join(SUPPORTED_RULE_IDS)})")
+        if rid in seen:
+            raise TestError(f"규칙 ID 가 중복입니다: {rid}")
+        if r["severity"] not in SEVERITY_ORDER:
+            raise TestError(f"{rid} severity 는 {SEVERITY_ORDER} 중 하나여야 합니다: {r['severity']!r}")
+        seen.add(rid)
+        rules.append({k: r[k].strip() for k in ("id", "name", "description", "logic", "severity")})
+    missing = [rid for rid in SUPPORTED_RULE_IDS if rid not in seen]
+    if missing:
+        raise TestError(f"규칙 설정에 필요한 규칙이 없습니다: {', '.join(missing)}")
+    rules.sort(key=lambda x: SUPPORTED_RULE_IDS.index(x["id"]))
+
+    settings = raw.get("settings")
+    if not isinstance(settings, dict):
+        raise TestError("규칙 설정에 settings 객체가 없습니다.")
+
+    thresholds_raw = settings.get("approval_thresholds")
+    if not isinstance(thresholds_raw, list) or not thresholds_raw:
+        raise TestError("settings.approval_thresholds 배열이 필요합니다.")
+    thresholds: list[tuple[int, int, str]] = []
+    for i, t in enumerate(thresholds_raw, start=1):
+        if not isinstance(t, dict):
+            raise TestError(f"settings.approval_thresholds[{i}] 가 객체가 아닙니다.")
+        amt, need, label = t.get("threshold_krw"), t.get("required_level"), t.get("label")
+        if not _is_int(amt) or amt <= 0:
+            raise TestError(f"settings.approval_thresholds[{i}].threshold_krw 는 양의 정수여야 합니다.")
+        if not _is_int(need) or need < 1:
+            raise TestError(f"settings.approval_thresholds[{i}].required_level 은 1 이상의 정수여야 합니다.")
+        if not isinstance(label, str) or not label.strip():
+            raise TestError(f"settings.approval_thresholds[{i}].label 문자열이 필요합니다.")
+        thresholds.append((amt, need, label.strip()))
+    thresholds.sort(key=lambda x: x[0])
+
+    near = settings.get("near_threshold_ratio", 0.90)
+    if not _is_number(near) or not (0 < float(near) <= 1):
+        raise TestError("settings.near_threshold_ratio 는 0 초과 1 이하의 수여야 합니다.")
+    evid = settings.get("evidence_min_amount_krw", 100000)
+    if not _is_int(evid) or evid < 0:
+        raise TestError("settings.evidence_min_amount_krw 는 0 이상의 정수여야 합니다.")
+    dup_min = settings.get("duplicate_min_count", 2)
+    if not _is_int(dup_min) or dup_min < 2:
+        raise TestError("settings.duplicate_min_count 는 2 이상의 정수여야 합니다.")
+
+    pairs_raw = settings.get("sod_pairs", [["prepared_by", "approved_by"], ["approved_by", "posted_by"], ["prepared_by", "posted_by"]])
+    if not isinstance(pairs_raw, list) or not pairs_raw:
+        raise TestError("settings.sod_pairs 는 비어 있지 않은 배열이어야 합니다.")
+    sod_pairs: list[tuple[str, str]] = []
+    for i, pair in enumerate(pairs_raw, start=1):
+        if (not isinstance(pair, list) or len(pair) != 2
+                or any(role not in SOD_ROLE_LABEL for role in pair) or pair[0] == pair[1]):
+            raise TestError(f"settings.sod_pairs[{i}] 는 서로 다른 역할 두 개({', '.join(SOD_ROLE_LABEL)})여야 합니다.")
+        sod_pairs.append((pair[0], pair[1]))
+
+    holidays_raw = raw.get("holidays", {})
+    if not isinstance(holidays_raw, dict):
+        raise TestError("holidays 는 {날짜: 이름} 객체여야 합니다.")
+    holidays: dict[str, str] = {}
+    for d, name in holidays_raw.items():
+        try:
+            date.fromisoformat(str(d))
+        except ValueError as exc:
+            raise TestError(f"holidays 날짜 형식(YYYY-MM-DD) 오류: {d!r}") from exc
+        if not isinstance(name, str) or not name.strip():
+            raise TestError(f"holidays[{d}] 이름이 비어 있습니다.")
+        holidays[str(d)] = name.strip()
+
+    return {
+        "path": str(p),
+        "rules": rules,
+        "rule_by_id": {r["id"]: r for r in rules},
+        "approval_thresholds": thresholds,
+        "near_threshold_ratio": float(near),
+        "evidence_min_amount": int(evid),
+        "duplicate_min_count": int(dup_min),
+        "sod_pairs": sod_pairs,
+        "holidays": holidays,
+    }
+
+
+# 기본 설정(저장소의 config/rules.json) — v0.7 하드코딩 값과 동일한 기본값
+CONFIG = load_config()
+RULES = CONFIG["rules"]
+RULE_BY_ID = CONFIG["rule_by_id"]
+APPROVAL_THRESHOLDS = CONFIG["approval_thresholds"]
+NEAR_THRESHOLD_RATIO = CONFIG["near_threshold_ratio"]
+EVIDENCE_MIN_AMOUNT = CONFIG["evidence_min_amount"]
+DUPLICATE_MIN_COUNT = CONFIG["duplicate_min_count"]
+KR_PUBLIC_HOLIDAYS = CONFIG["holidays"]
+SOD_PAIRS = CONFIG["sod_pairs"]
 
 # ---------------------------------------------------------------------------
 # 데이터 로딩
@@ -236,12 +320,18 @@ def build_template_csv(rows: list[dict], limit: int = 8) -> str:
     return buf.getvalue()
 
 
-def exceptions_to_csv(data: dict, rule_id: str = "all", severity: str = "all") -> str:
+def _cfg(config: dict | None = None) -> dict:
+    """활성 규칙 설정 — 인자로 준 설정이 없으면 기본 config/rules.json 설정(CONFIG)."""
+    return config if config is not None else CONFIG
+
+
+def exceptions_to_csv(data: dict, rule_id: str = "all", severity: str = "all", config: dict | None = None) -> str:
     """예외 건만 담은 CSV 텍스트 (UTF-8 BOM 은 내려받을 때 붙인다)."""
+    cfg = _cfg(config)
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=EXCEPTION_CSV_COLUMNS, extrasaction="ignore", lineterminator="\r\n")
     writer.writeheader()
-    for rule in RULES:
+    for rule in cfg["rules"]:
         if rule_id != "all" and rule_id != rule["id"]:
             continue
         if severity != "all" and severity != rule["severity"]:
@@ -254,8 +344,10 @@ def exceptions_to_csv(data: dict, rule_id: str = "all", severity: str = "all") -
     return buf.getvalue()
 
 
-def build_report_summary(data: dict, rule_id: str = "all", severity: str = "all") -> str:
-    """브라우저의 ‘테스트 리포트 요약 복사’ 버튼과 같은 플레인텍스트 요약 (v0.6)."""
+def build_report_summary(data: dict, rule_id: str = "all", severity: str = "all",
+                         comparison: dict | None = None, config: dict | None = None) -> str:
+    """브라우저의 ‘테스트 리포트 요약 복사’ 버튼과 같은 플레인텍스트 요약 (v0.6, v0.8 전기 비교 포함)."""
+    cfg = _cfg(config)
     lines = ["[ICFR 내부통제 전표 테스트 요약]"]
     lines.append(f"대상 기간: {data['date_from']} ~ {data['date_to']}")
     lines.append(
@@ -267,7 +359,7 @@ def build_report_summary(data: dict, rule_id: str = "all", severity: str = "all"
     lines.append("심각도: " + " · ".join(f"{SEVERITY_LABEL[k]} {sc.get(k, 0)}건" for k in SEVERITY_ORDER))
     lines.append("규칙별:")
     shown = 0
-    for rule in RULES:
+    for rule in cfg["rules"]:
         if rule_id != "all" and rule_id != rule["id"]:
             continue
         if severity != "all" and severity != rule["severity"]:
@@ -281,14 +373,21 @@ def build_report_summary(data: dict, rule_id: str = "all", severity: str = "all"
     if severity != "all":
         filters.append(f"심각도 {SEVERITY_LABEL.get(severity, severity)}")
     lines.append(f"필터: {' · '.join(filters) if filters else '전체'} (표시 예외 {shown}건)")
+    if comparison and comparison.get("available"):
+        c = comparison["counts"]
+        lines.append(
+            f"전기 대비 ({comparison['prior_date_from']} ~ {comparison['prior_date_to']}): "
+            f"신규 {c['new']}건 · 반복 {c['recurring']}건 · 해소 {c['resolved']}건"
+        )
     lines.append("※ 합성 샘플 데이터 · 브라우저 로컬 계산(업로드 없음)")
     return "\n".join(lines)
 
 
-def _exc(row: dict, rule_id: str, detail: str) -> dict:
+def _exc(row: dict, rule_id: str, detail: str, fingerprint: str, config: dict | None = None) -> dict:
+    cfg = _cfg(config)
     return {
         "rule_id": rule_id,
-        "rule_name": RULE_BY_ID[rule_id]["name"],
+        "rule_name": cfg["rule_by_id"][rule_id]["name"],
         "entry_id": row["entry_id"],
         "posting_date": row["posting_date"],
         "account": f"{row['account_code']} {row['account_name']}",
@@ -300,103 +399,120 @@ def _exc(row: dict, rule_id: str, detail: str) -> dict:
         "approved_by": row["approved_by"],
         "posted_by": row["posted_by"],
         "detail": detail,
+        "fingerprint": fingerprint,
     }
 
 
-def test_sod(rows: list[dict]) -> list[dict]:
+def test_sod(rows: list[dict], config: dict | None = None) -> list[dict]:
+    cfg = _cfg(config)
     out = []
     for r in rows:
         pairs = []
-        if r["prepared_by"] and r["prepared_by"] == r["approved_by"]:
-            pairs.append(f"작성자=승인자({r['prepared_by']})")
-        if r["approved_by"] and r["approved_by"] == r["posted_by"]:
-            pairs.append(f"승인자=전기자({r['approved_by']})")
-        if r["prepared_by"] and r["prepared_by"] == r["posted_by"]:
-            pairs.append(f"작성자=전기자({r['prepared_by']})")
+        for a, b in cfg["sod_pairs"]:
+            if r[a] and r[a] == r[b]:
+                pairs.append(f"{SOD_ROLE_LABEL[a]}={SOD_ROLE_LABEL[b]}({r[a]})")
         if pairs:
-            out.append(_exc(r, "CT-01", "동일인 중복: " + ", ".join(pairs)))
+            detail = "동일인 중복: " + ", ".join(pairs)
+            out.append(_exc(r, "CT-01", detail, f"CT-01|{detail}", cfg))
     return out
 
 
-def test_weekend_holiday(rows: list[dict]) -> list[dict]:
+def test_weekend_holiday(rows: list[dict], config: dict | None = None) -> list[dict]:
+    cfg = _cfg(config)
     out = []
     weekday_kr = {5: "토요일", 6: "일요일"}
     for r in rows:
         d: date = r["_date"]
         if d.weekday() in weekday_kr:
-            out.append(_exc(r, "CT-02", f"{weekday_kr[d.weekday()]} 전기({r['posting_date']})"))
-        elif r["posting_date"] in KR_PUBLIC_HOLIDAYS:
-            out.append(_exc(r, "CT-02", f"공휴일 전기({r['posting_date']} {KR_PUBLIC_HOLIDAYS[r['posting_date']]})"))
+            name = weekday_kr[d.weekday()]
+            out.append(_exc(r, "CT-02", f"{name} 전기({r['posting_date']})", f"CT-02|weekend:{name}", cfg))
+        elif r["posting_date"] in cfg["holidays"]:
+            hname = cfg["holidays"][r["posting_date"]]
+            out.append(_exc(r, "CT-02", f"공휴일 전기({r['posting_date']} {hname})", f"CT-02|holiday:{hname}", cfg))
     return out
 
 
-def test_duplicates(rows: list[dict]) -> list[dict]:
+def test_duplicates(rows: list[dict], config: dict | None = None) -> list[dict]:
+    cfg = _cfg(config)
+    min_count = cfg["duplicate_min_count"]
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for r in rows:
         key = (r["vendor_id"], r["amount_krw"], r["posting_date"])
         groups[key].append(r)
     out = []
     for (vendor_id, amount, pdate), members in sorted(groups.items(), key=lambda kv: kv[0][2]):
-        if len(members) < 2:
+        if len(members) < min_count:
             continue
         ids = [m["entry_id"] for m in sorted(members, key=lambda m: m["entry_id"])]
         detail = (f"동일 조합 {len(members)}건: {', '.join(ids)} "
                   f"({vendor_id}, {amount:,}원, {pdate})")
+        fp = f"CT-03|{vendor_id}|{amount}"
         for m in sorted(members, key=lambda m: m["entry_id"]):
-            out.append(_exc(m, "CT-03", detail))
+            out.append(_exc(m, "CT-03", detail, fp, cfg))
     return out
 
 
-def _required_level(amount: int) -> int:
+def _required_level(amount: int, config: dict | None = None) -> int:
+    cfg = _cfg(config)
     level = 1
-    for threshold, need, _ in APPROVAL_THRESHOLDS:
+    for threshold, need, _ in cfg["approval_thresholds"]:
         if amount >= threshold:
             level = max(level, need)
     return level
 
 
-def test_approval_limit(rows: list[dict]) -> list[dict]:
+def test_approval_limit(rows: list[dict], config: dict | None = None) -> list[dict]:
+    cfg = _cfg(config)
     out = []
     for r in rows:
         amount = r["amount_krw"]
         notes = []
-        needed = _required_level(amount)
+        fp_tokens = []
+        needed = _required_level(amount, cfg)
         if r["approval_level"] < needed:
             notes.append(f"승인 단계 부족: {amount:,}원은 LEVEL {needed} 이상 필요, 실제 LEVEL {r['approval_level']}")
-        for threshold, need, label in APPROVAL_THRESHOLDS:
-            lo = int(threshold * NEAR_THRESHOLD_RATIO)
+            fp_tokens.append(f"short:LEVEL {needed}")
+        for threshold, need, label in cfg["approval_thresholds"]:
+            lo = int(threshold * cfg["near_threshold_ratio"])
             if lo <= amount < threshold:
                 ratio = amount / threshold * 100
                 notes.append(f"한도 직전 구간: {label} 임계값 {threshold:,}원의 {ratio:.1f}% — 분할 승인 여부 확인")
+                fp_tokens.append(f"near:{label}")
         if notes:
-            out.append(_exc(r, "CT-04", " / ".join(notes)))
+            fp = "CT-04|" + "|".join(sorted(fp_tokens))
+            out.append(_exc(r, "CT-04", " / ".join(notes), fp, cfg))
     return out
 
 
-def test_missing_evidence(rows: list[dict]) -> list[dict]:
+def test_missing_evidence(rows: list[dict], config: dict | None = None) -> list[dict]:
+    cfg = _cfg(config)
     out = []
+    evid_min = cfg["evidence_min_amount"]
     for r in rows:
-        if r["evidence_attached"].upper() == "N" and r["amount_krw"] >= EVIDENCE_MIN_AMOUNT:
-            out.append(_exc(r, "CT-05", f"증빙 미첨부 (금액 {r['amount_krw']:,}원 ≥ 기준 {EVIDENCE_MIN_AMOUNT:,}원)"))
+        if r["evidence_attached"].upper() == "N" and r["amount_krw"] >= evid_min:
+            fp = f"CT-05|{r['vendor_id']}|{r['account_code']}"
+            out.append(_exc(r, "CT-05", f"증빙 미첨부 (금액 {r['amount_krw']:,}원 ≥ 기준 {evid_min:,}원)", fp, cfg))
     return out
 
 
-def severity_counts(results: dict[str, list[dict]]) -> dict[str, int]:
+def severity_counts(results: dict[str, list[dict]], config: dict | None = None) -> dict[str, int]:
     """규칙별 심각도(rule["severity"])로 예외 건수를 묶는다."""
+    cfg = _cfg(config)
     counts = {k: 0 for k in SEVERITY_ORDER}
     for rid, excs in results.items():
-        sev = RULE_BY_ID[rid]["severity"]
+        sev = cfg["rule_by_id"][rid]["severity"]
         counts[sev] += len(excs)
     return counts
 
 
-def run_all_tests(rows: list[dict]) -> dict:
+def run_all_tests(rows: list[dict], config: dict | None = None) -> dict:
+    cfg = _cfg(config)
     results = {
-        "CT-01": test_sod(rows),
-        "CT-02": test_weekend_holiday(rows),
-        "CT-03": test_duplicates(rows),
-        "CT-04": test_approval_limit(rows),
-        "CT-05": test_missing_evidence(rows),
+        "CT-01": test_sod(rows, cfg),
+        "CT-02": test_weekend_holiday(rows, cfg),
+        "CT-03": test_duplicates(rows, cfg),
+        "CT-04": test_approval_limit(rows, cfg),
+        "CT-05": test_missing_evidence(rows, cfg),
     }
     all_exc = [e for rid in results for e in results[rid]]
     flagged_entries = {e["entry_id"] for e in all_exc}
@@ -412,15 +528,92 @@ def run_all_tests(rows: list[dict]) -> dict:
         "exception_rate": (len(flagged_entries) / len(rows) * 100) if rows else 0.0,
         "date_from": min(r["posting_date"] for r in rows),
         "date_to": max(r["posting_date"] for r in rows),
-        "severity_counts": severity_counts(results),
+        "severity_counts": severity_counts(results, cfg),
+        "rules_config": Path(cfg["path"]).name,
     }
+
+
+# ---------------------------------------------------------------------------
+# v0.8 — 전기(이전 기간) 대비 예외 비교: 신규(New) / 해소(Resolved) / 반복(Recurring)
+# ---------------------------------------------------------------------------
+
+def compare_exceptions(current: dict, prior: dict, config: dict | None = None) -> dict:
+    """당기(current)·전기(prior) run_all_tests 결과를 예외 지문(fingerprint)으로 대조한다.
+
+    - new:       당기에만 있는 지문 (신규 예외)
+    - recurring: 전기·당기 모두에 있는 지문 (반복 예외)
+    - resolved:  전기에만 있고 당기에는 없는 지문 (해소된 예외)
+    예외 dict 에 compare_status('new'|'recurring'|'resolved') 를 붙여 돌려준다.
+    """
+    cfg = _cfg(config)
+    cur_all = [e for rid in SUPPORTED_RULE_IDS for e in current["results"].get(rid, [])]
+    pri_all = [e for rid in SUPPORTED_RULE_IDS for e in prior["results"].get(rid, [])]
+    pri_fps = {e["fingerprint"] for e in pri_all}
+    cur_fps = {e["fingerprint"] for e in cur_all}
+    for e in cur_all:
+        e["compare_status"] = "recurring" if e["fingerprint"] in pri_fps else "new"
+    for e in pri_all:
+        e["compare_status"] = "resolved" if e["fingerprint"] not in cur_fps else "recurring"
+    new = [e for e in cur_all if e["compare_status"] == "new"]
+    recurring = [e for e in cur_all if e["compare_status"] == "recurring"]
+    resolved = [e for e in pri_all if e["compare_status"] == "resolved"]
+    per_rule = []
+    for rule in cfg["rules"]:
+        rid = rule["id"]
+        cur_n = len(current["results"].get(rid, []))
+        pri_n = len(prior["results"].get(rid, []))
+        new_n = sum(1 for e in new if e["rule_id"] == rid)
+        rec_n = sum(1 for e in recurring if e["rule_id"] == rid)
+        res_n = sum(1 for e in resolved if e["rule_id"] == rid)
+        if cur_n == 0 and pri_n == 0:
+            verdict = "이상 없음"
+        elif cur_n > 0 and pri_n > 0:
+            verdict = "반복"
+        elif cur_n > 0:
+            verdict = "신규"
+        else:
+            verdict = "해소"
+        per_rule.append({
+            "rule_id": rid, "name": rule["name"], "severity": rule["severity"],
+            "current": cur_n, "prior": pri_n, "new": new_n, "recurring": rec_n, "resolved": res_n,
+            "verdict": verdict,
+        })
+    return {
+        "available": True,
+        "current_entries": current["total_entries"],
+        "prior_entries": prior["total_entries"],
+        "current_date_from": current["date_from"], "current_date_to": current["date_to"],
+        "prior_date_from": prior["date_from"], "prior_date_to": prior["date_to"],
+        "current_exception_count": len(cur_all),
+        "prior_exception_count": len(pri_all),
+        "counts": {"new": len(new), "recurring": len(recurring), "resolved": len(resolved),
+                   "current": len(cur_all), "prior": len(pri_all)},
+        "new": new, "recurring": recurring, "resolved": resolved,
+        "per_rule": per_rule,
+        "prior_exceptions": pri_all,
+    }
+
+
+def comparison_prior_payload(comparison: dict | None) -> list[dict] | None:
+    """브라우저 JS 가 전기 비교를 다시 계산할 수 있도록 전기 예외 목록(직렬화용)을 만든다."""
+    if not comparison or not comparison.get("available"):
+        return None
+    out = []
+    for e in comparison.get("prior_exceptions", []):
+        item = {k: e[k] for k in ("rule_id", "rule_name", "entry_id", "posting_date", "account", "vendor",
+                                   "description", "amount_krw", "detail", "fingerprint")}
+        out.append(item)
+    return out
 
 
 # ---------------------------------------------------------------------------
 # 터미널 출력
 # ---------------------------------------------------------------------------
 
-def print_summary(data: dict, input_path: Path) -> None:
+def print_summary(data: dict, input_path: Path, comparison: dict | None = None,
+                  config: dict | None = None) -> None:
+    cfg = _cfg(config)
+    rules = cfg["rules"]
     rows = data["total_entries"]
     print("=" * 78)
     print("  ICFR 내부통제 전표 테스트 리포트 — 샘플(합성) 데이터")
@@ -428,7 +621,7 @@ def print_summary(data: dict, input_path: Path) -> None:
     print(f"입력: {input_path.name} | 전표 {rows}건 | 기간 {data['date_from']} ~ {data['date_to']}")
     print(f"전표 합계: {data['total_amount']:,}원")
     print("\n[통제별 결과]")
-    for rule in RULES:
+    for rule in rules:
         excs = data["results"][rule["id"]]
         flag = "⚠ 예외" if excs else "✓ 이상 없음"
         print(f"  {rule['id']} {rule['name']:<18} 예외 {len(excs):>2}건   {flag}")
@@ -437,20 +630,36 @@ def print_summary(data: dict, input_path: Path) -> None:
     print("\n[심각도 분포] " + " · ".join(f"{SEVERITY_LABEL[k]} {sc[k]}건" for k in SEVERITY_ORDER))
 
     print("\n[예외 상세]")
-    for rule in RULES:
+    for rule in rules:
         excs = data["results"][rule["id"]]
         if not excs:
             continue
         print(f"\n  {rule['id']} {rule['name']}")
         for e in excs:
-            print(f"    · {e['entry_id']} | {e['posting_date']} | {e['account']} | "
+            badge = f" [{CMP_LABEL[e['compare_status']]}]" if e.get("compare_status") in CMP_LABEL else ""
+            print(f"    · {e['entry_id']}{badge} | {e['posting_date']} | {e['account']} | "
                   f"{e['amount_krw']:,}원 | {e['vendor']}")
             print(f"      ↳ {e['detail']}")
 
+    if comparison and comparison.get("available"):
+        c = comparison["counts"]
+        print("\n[전기 대비 — 신규 · 해소 · 반복]")
+        print(f"  전기 기간 {comparison['prior_date_from']} ~ {comparison['prior_date_to']} "
+              f"({comparison['prior_entries']}건, 예외 {c['prior']}건) 대비 — "
+              f"신규 {c['new']}건 · 반복 {c['recurring']}건 · 해소 {c['resolved']}건")
+        for pr in comparison["per_rule"]:
+            print(f"  {pr['rule_id']} {pr['name']:<18} 전기 {pr['prior']:>2} → 당기 {pr['current']:>2} | "
+                  f"신규 {pr['new']} · 반복 {pr['recurring']} · 해소 {pr['resolved']} | {pr['verdict']}")
+        if comparison["resolved"]:
+            print("  해소(전기 기준):")
+            for e in comparison["resolved"]:
+                print(f"    · {e['rule_id']} {e['entry_id']} | {e['posting_date']} | {e['amount_krw']:,}원 | {e['detail']}")
+
     print("\n" + "-" * 78)
-    print(f"요약: 통제 {len(RULES)}개 중 예외 발생 {sum(1 for r in RULES if data['results'][r['id']])}개 · "
+    print(f"요약: 통제 {len(rules)}개 중 예외 발생 {sum(1 for r in rules if data['results'][r['id']])}개 · "
           f"예외 전표 {data['flagged_entries']}건 / {rows}건 ({data['exception_rate']:.1f}%) · "
           f"예외 금액 {data['flagged_amount']:,}원 / {data['total_amount']:,}원")
+    print(f"규칙 설정: {data.get('rules_config', cfg['path'])}")
 
 
 # ---------------------------------------------------------------------------
@@ -490,6 +699,12 @@ td.nowrap{white-space:nowrap}
 .sev.high{background:#fdecea;color:#b42318}
 .sev.medium{background:#fef4e6;color:#b54708}
 .sev.low{background:#eef2ff;color:#3538cd}
+.cmp{display:inline-block;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;white-space:nowrap;margin-left:4px}
+.cmp.new{background:#e0f2fe;color:#0369a1}
+.cmp.recurring{background:#fef4e6;color:#b54708}
+.cmp.resolved{background:#e7f6ee;color:#067647}
+.cmp.none{background:#f2f4f7;color:#475467}
+.prior-lists{margin-top:6px}
 .rule-block{margin-top:14px}
 .rule-block h3{margin:0 0 6px;font-size:13px;color:#3538cd}
 .rule-block .logic{margin:0 0 8px;font-size:12px;color:#667085}
@@ -554,6 +769,9 @@ REPORT_JS = r"""
   var THRESHOLDS = __THRESHOLDS_JSON__;
   var NEAR = __NEAR_JSON__, EVIDENCE_MIN = __EVIDENCE_MIN_JSON__;
   var HOLIDAYS = __HOLIDAYS_JSON__;
+  var DUP_MIN = __DUP_MIN_JSON__;
+  var SOD_PAIRS = __SOD_PAIRS_JSON__;
+  var PRIOR_EXCEPTIONS = __PRIOR_JSON__;
   var SEV_ORDER = ["high", "medium", "low"];
   var SEV_LABEL = {high: "높음", medium: "중간", low: "낮음"};
   var SEV_COLOR = {high: "#b42318", medium: "#f79009", low: "#2f5df5"};
@@ -663,7 +881,7 @@ REPORT_JS = r"""
   }
 
   // ---------- 5개 통제 규칙 (Python 과 동일 로직) ----------
-  function mkExc(row, ruleId, detail) {
+  function mkExc(row, ruleId, detail, fingerprint) {
     var rule = ruleById(ruleId);
     return {
       rule_id: ruleId, rule_name: rule ? rule.name : ruleId, entry_id: row.entry_id,
@@ -671,18 +889,26 @@ REPORT_JS = r"""
       account: row.account_code + " " + row.account_name, cost_center: row.cost_center,
       vendor: row.vendor_id + " " + row.vendor_name, description: row.description,
       amount_krw: row.amount_krw, prepared_by: row.prepared_by, approved_by: row.approved_by,
-      posted_by: row.posted_by, detail: detail
+      posted_by: row.posted_by, detail: detail, fingerprint: fingerprint
     };
   }
+
+  var SOD_ROLE_LABEL = {prepared_by: "작성자", approved_by: "승인자", posted_by: "전기자"};
+  var CMP_LABEL = {new: "신규", recurring: "반복", resolved: "해소"};
 
   function testSod(rows) {
     var out = [];
     rows.forEach(function (r) {
       var pairs = [];
-      if (r.prepared_by && r.prepared_by === r.approved_by) pairs.push("작성자=승인자(" + r.prepared_by + ")");
-      if (r.approved_by && r.approved_by === r.posted_by) pairs.push("승인자=전기자(" + r.approved_by + ")");
-      if (r.prepared_by && r.prepared_by === r.posted_by) pairs.push("작성자=전기자(" + r.prepared_by + ")");
-      if (pairs.length) out.push(mkExc(r, "CT-01", "동일인 중복: " + pairs.join(", ")));
+      SOD_PAIRS.forEach(function (pair) {
+        if (r[pair[0]] && r[pair[0]] === r[pair[1]]) {
+          pairs.push(SOD_ROLE_LABEL[pair[0]] + "=" + SOD_ROLE_LABEL[pair[1]] + "(" + r[pair[0]] + ")");
+        }
+      });
+      if (pairs.length) {
+        var detail = "동일인 중복: " + pairs.join(", ");
+        out.push(mkExc(r, "CT-01", detail, "CT-01|" + detail));
+      }
     });
     return out;
   }
@@ -691,10 +917,10 @@ REPORT_JS = r"""
     var out = [];
     rows.forEach(function (r) {
       // JS getUTCDay: 0=일, 6=토 / Python weekday: 5=토, 6=일
-      if (r._weekday === 6) out.push(mkExc(r, "CT-02", "토요일 전기(" + r.posting_date + ")"));
-      else if (r._weekday === 0) out.push(mkExc(r, "CT-02", "일요일 전기(" + r.posting_date + ")"));
+      if (r._weekday === 6) out.push(mkExc(r, "CT-02", "토요일 전기(" + r.posting_date + ")", "CT-02|weekend:토요일"));
+      else if (r._weekday === 0) out.push(mkExc(r, "CT-02", "일요일 전기(" + r.posting_date + ")", "CT-02|weekend:일요일"));
       else if (Object.prototype.hasOwnProperty.call(HOLIDAYS, r.posting_date)) {
-        out.push(mkExc(r, "CT-02", "공휴일 전기(" + r.posting_date + " " + HOLIDAYS[r.posting_date] + ")"));
+        out.push(mkExc(r, "CT-02", "공휴일 전기(" + r.posting_date + " " + HOLIDAYS[r.posting_date] + ")", "CT-02|holiday:" + HOLIDAYS[r.posting_date]));
       }
     });
     return out;
@@ -714,12 +940,13 @@ REPORT_JS = r"""
     var out = [];
     keys.forEach(function (k) {
       var members = groups[k];
-      if (members.length < 2) return;
+      if (members.length < DUP_MIN) return;
       members.sort(function (a, b) { return a.entry_id < b.entry_id ? -1 : (a.entry_id > b.entry_id ? 1 : 0); });
       var ids = members.map(function (m) { return m.entry_id; });
       var p = k.split("\u0001");
       var detail = "동일 조합 " + members.length + "건: " + ids.join(", ") + " (" + p[0] + ", " + fmt(+p[1]) + "원, " + p[2] + ")";
-      members.forEach(function (m) { out.push(mkExc(m, "CT-03", detail)); });
+      var fp = "CT-03|" + p[0] + "|" + (+p[1]);
+      members.forEach(function (m) { out.push(mkExc(m, "CT-03", detail, fp)); });
     });
     return out;
   }
@@ -733,18 +960,20 @@ REPORT_JS = r"""
   function testApprovalLimit(rows) {
     var out = [];
     rows.forEach(function (r) {
-      var amount = r.amount_krw, notes = [], needed = requiredLevel(amount);
+      var amount = r.amount_krw, notes = [], fpTokens = [], needed = requiredLevel(amount);
       if (r.approval_level < needed) {
         notes.push("승인 단계 부족: " + fmt(amount) + "원은 LEVEL " + needed + " 이상 필요, 실제 LEVEL " + r.approval_level);
+        fpTokens.push("short:LEVEL " + needed);
       }
       THRESHOLDS.forEach(function (t) {
         var lo = Math.floor(t[0] * NEAR);
         if (lo <= amount && amount < t[0]) {
           var ratio = amount / t[0] * 100;
           notes.push("한도 직전 구간: " + t[2] + " 임계값 " + fmt(t[0]) + "원의 " + ratio.toFixed(1) + "% — 분할 승인 여부 확인");
+          fpTokens.push("near:" + t[2]);
         }
       });
-      if (notes.length) out.push(mkExc(r, "CT-04", notes.join(" / ")));
+      if (notes.length) out.push(mkExc(r, "CT-04", notes.join(" / "), "CT-04|" + fpTokens.sort().join("|")));
     });
     return out;
   }
@@ -753,7 +982,7 @@ REPORT_JS = r"""
     var out = [];
     rows.forEach(function (r) {
       if (String(r.evidence_attached).toUpperCase() === "N" && r.amount_krw >= EVIDENCE_MIN) {
-        out.push(mkExc(r, "CT-05", "증빙 미첨부 (금액 " + fmt(r.amount_krw) + "원 ≥ 기준 " + fmt(EVIDENCE_MIN) + "원)"));
+        out.push(mkExc(r, "CT-05", "증빙 미첨부 (금액 " + fmt(r.amount_krw) + "원 ≥ 기준 " + fmt(EVIDENCE_MIN) + "원)", "CT-05|" + r.vendor_id + "|" + r.account_code));
       }
     });
     return out;
@@ -776,12 +1005,107 @@ REPORT_JS = r"""
     var sev = {high: 0, medium: 0, low: 0};
     RULES.forEach(function (rule) { sev[rule.severity] += results[rule.id].length; });
     var dates = rows.map(function (r) { return r.posting_date; }).sort();
-    return {
+    var built = {
       results: results, total_entries: rows.length, total_amount: totalAmount,
       exception_count: allExc.length, flagged_entries: flaggedCount, flagged_amount: flaggedAmount,
       exception_rate: rows.length ? flaggedCount / rows.length * 100 : 0,
       date_from: dates[0], date_to: dates[dates.length - 1], severity_counts: sev
     };
+    built.comparison = computeComparison(built);
+    return built;
+  }
+
+  // ---------- v0.8: 전기 대비 비교 (신규 · 반복 · 해소) ----------
+  function computeComparison(data) {
+    if (!PRIOR_EXCEPTIONS) return null;
+    var curAll = [];
+    RULES.forEach(function (rule) { (data.results[rule.id] || []).forEach(function (e) { curAll.push(e); }); });
+    var priFps = {};
+    PRIOR_EXCEPTIONS.forEach(function (e) { priFps[e.fingerprint] = true; });
+    var newE = [], recE = [];
+    curAll.forEach(function (e) {
+      e.compare_status = priFps[e.fingerprint] ? "recurring" : "new";
+      if (e.compare_status === "new") newE.push(e); else recE.push(e);
+    });
+    var curFps = {};
+    curAll.forEach(function (e) { curFps[e.fingerprint] = true; });
+    var resolved = [];
+    PRIOR_EXCEPTIONS.forEach(function (e) {
+      if (!curFps[e.fingerprint]) {
+        var x = {};
+        for (var k in e) { if (Object.prototype.hasOwnProperty.call(e, k)) x[k] = e[k]; }
+        x.compare_status = "resolved";
+        resolved.push(x);
+      }
+    });
+    var perRule = RULES.map(function (rule) {
+      var curN = (data.results[rule.id] || []).length;
+      var priN = PRIOR_EXCEPTIONS.filter(function (e) { return e.rule_id === rule.id; }).length;
+      var newN = newE.filter(function (e) { return e.rule_id === rule.id; }).length;
+      var recN = recE.filter(function (e) { return e.rule_id === rule.id; }).length;
+      var resN = resolved.filter(function (e) { return e.rule_id === rule.id; }).length;
+      var verdict = (curN === 0 && priN === 0) ? "이상 없음" : ((curN > 0 && priN > 0) ? "반복" : (curN > 0 ? "신규" : "해소"));
+      return {rule_id: rule.id, name: rule.name, severity: rule.severity, current: curN, prior: priN,
+        "new": newN, recurring: recN, resolved: resN, verdict: verdict};
+    });
+    return {available: true,
+      counts: {"new": newE.length, recurring: recE.length, resolved: resolved.length, current: curAll.length, prior: PRIOR_EXCEPTIONS.length},
+      "new": newE, recurring: recE, resolved: resolved, per_rule: perRule};
+  }
+
+  function cmpBadge(status) {
+    if (!status || !CMP_LABEL[status]) return "";
+    return " <span class='cmp " + status + "'>" + CMP_LABEL[status] + "</span>";
+  }
+
+  function priorListHtml(title, key, excs) {
+    var rowsHtml = excs.map(function (e) {
+      return "<tr><td class='nowrap'><strong>" + esc(e.rule_id) + "</strong></td>" +
+        "<td class='nowrap'><strong>" + esc(e.entry_id) + "</strong></td>" +
+        "<td class='nowrap'>" + esc(e.posting_date) + "</td>" +
+        "<td>" + esc(e.account) + "</td><td>" + esc(e.vendor) + "</td>" +
+        "<td class='amount'>" + fmt(e.amount_krw) + "원</td><td>" + esc(e.detail) + "</td></tr>";
+    }).join("");
+    if (!excs.length) return "<div class='rule-block' data-prior-list='" + key + "'><h3>" + title + " — 0건</h3><p class='note'>해당하는 예외가 없습니다.</p></div>";
+    return "<div class='rule-block' data-prior-list='" + key + "'><h3>" + title + " — " + excs.length + "건</h3>" +
+      "<div class='table-wrap'><table><thead><tr><th>통제</th><th>전표번호</th><th>전기일</th><th>계정</th><th>거래처</th>" +
+      "<th class='amount'>금액</th><th>예외 사유</th></tr></thead><tbody>" + rowsHtml + "</tbody></table></div></div>";
+  }
+
+  function priorPanelHtml(cmp) {
+    var c = cmp.counts;
+    var cards = '<div class="cards" id="priorCards">' +
+      '<div class="card"><p class="label">신규 예외 (New)</p><p class="value">' + c["new"] + '건</p><p class="sub">전기에는 없던 예외</p></div>' +
+      '<div class="card"><p class="label">반복 예외 (Recurring)</p><p class="value">' + c.recurring + '건</p><p class="sub">전기·당기 모두 발생</p></div>' +
+      '<div class="card"><p class="label">해소 예외 (Resolved)</p><p class="value">' + c.resolved + '건</p><p class="sub">전기 기준 · 당기 미발생</p></div></div>';
+    var ruleRows = cmp.per_rule.map(function (pr) {
+      var cls = pr.verdict === "반복" ? "recurring" : (pr.verdict === "신규" ? "new" : (pr.verdict === "해소" ? "resolved" : "none"));
+      return "<tr data-prior-rule='" + esc(pr.rule_id) + "'><td class='nowrap'><strong>" + esc(pr.rule_id) + "</strong></td>" +
+        "<td>" + esc(pr.name) + "</td>" +
+        "<td class='amount'>" + pr.prior + "건</td><td class='amount'>" + pr.current + "건</td>" +
+        "<td class='amount'>" + pr["new"] + "건</td><td class='amount'>" + pr.recurring + "건</td><td class='amount'>" + pr.resolved + "건</td>" +
+        "<td><span class='cmp " + cls + "'>" + esc(pr.verdict) + "</span></td></tr>";
+    }).join("");
+    var table = "<div class='table-wrap'><table id='priorRuleTable'><thead><tr><th>통제</th><th>통제명</th>" +
+      "<th class='amount'>전기 예외</th><th class='amount'>당기 예외</th><th class='amount'>신규</th>" +
+      "<th class='amount'>반복</th><th class='amount'>해소</th><th>판정</th></tr></thead><tbody>" + ruleRows + "</tbody></table></div>";
+    var lists = "<div class='prior-lists' id='priorLists'>" +
+      priorListHtml("신규 예외 (New)", "new", cmp["new"]) +
+      priorListHtml("반복 예외 (Recurring)", "recurring", cmp.recurring) +
+      priorListHtml("해소 예외 (Resolved · 전기 기준)", "resolved", cmp.resolved) + "</div>";
+    return cards + table + lists;
+  }
+
+  function renderPriorPanel(cmp) {
+    var body = $("priorPanelBody"), panel = $("priorPanel");
+    if (!body) return;
+    if (cmp && cmp.available) {
+      body.innerHTML = priorPanelHtml(cmp);
+      if (panel) panel.removeAttribute("hidden");
+    } else {
+      body.innerHTML = "";
+      if (panel) panel.setAttribute("hidden", "");
+    }
   }
 
   // ---------- severity donut SVG ----------
@@ -933,7 +1257,7 @@ REPORT_JS = r"""
       var excs = data.results[rule.id];
       if (!excs.length) return;
       var rowsHtml = excs.map(function (e) {
-        return "<tr><td class='nowrap'><strong>" + esc(e.entry_id) + "</strong></td>" +
+        return "<tr><td class='nowrap'><strong>" + esc(e.entry_id) + "</strong>" + cmpBadge(e.compare_status) + "</td>" +
           "<td class='nowrap'>" + esc(e.posting_date) + "</td>" +
           "<td><span class='sev " + sevOf(e.rule_id) + "'>" + SEV_LABEL[sevOf(e.rule_id)] + "</span></td>" +
           "<td>" + esc(e.account) + "</td><td>" + esc(e.vendor) + "</td>" +
@@ -953,6 +1277,7 @@ REPORT_JS = r"""
       "<p><span class='empty-title'>표시할 예외가 없습니다 — 필터 결과 0건</span>" +
       "현재 필터(" + esc(filterDescription()) + ")에 해당하는 예외 건이 없습니다. 통제와 심각도 조합을 바꾸거나 필터를 초기화해 보세요.</p>" +
       "<button type='button' class='btn' id='emptyClearBtn' data-clear-filters='1'>통제·심각도 필터 초기화</button></div>";
+    renderPriorPanel(data.comparison || null);
   }
 
   function clearFilters() {
@@ -1167,6 +1492,10 @@ REPORT_JS = r"""
     if (ruleId && ruleId !== "all") filters.push("통제 " + ruleId);
     if (severity && severity !== "all") filters.push("심각도 " + (SEV_LABEL[severity] || severity));
     lines.push("필터: " + (filters.length ? filters.join(" · ") : "전체") + " (표시 예외 " + shown + "건)");
+    if (data.comparison && data.comparison.available) {
+      var cc = data.comparison.counts;
+      lines.push("전기 대비: 신규 " + cc["new"] + "건 · 반복 " + cc.recurring + "건 · 해소 " + cc.resolved + "건");
+    }
     lines.push("※ 합성 샘플 데이터 · 브라우저 로컬 계산(업로드 없음)");
     return lines.join("\n");
   }
@@ -1269,11 +1598,12 @@ def svg_donut(counts: dict[str, int], size: int = 200) -> str:
     return "".join(out)
 
 
-def rule_exception_rates(data: dict) -> list[dict]:
+def rule_exception_rates(data: dict, config: dict | None = None) -> list[dict]:
     """v0.7: 통제 항목별 예외율 — 예외 건수 / 전체 전표 수 (브라우저 JS ruleRates 와 동일)."""
+    cfg = _cfg(config)
     total = max(1, data["total_entries"])
     out = []
-    for rule in RULES:
+    for rule in cfg["rules"]:
         excs = data["results"][rule["id"]]
         affected = len({e["entry_id"] for e in excs})
         out.append({
@@ -1298,19 +1628,85 @@ def rate_bar_svg(rate: float, width: int = 150, height: int = 12) -> str:
     )
 
 
-def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합성) 데이터") -> str:
+def _cmp_badge(status) -> str:
+    if status not in CMP_LABEL:
+        return ""
+    return f" <span class='cmp {status}'>{CMP_LABEL[status]}</span>"
+
+
+def prior_panel_html(comparison: dict) -> str:
+    """v0.8: 전기 대비 패널 본문 (브라우저 JS priorPanelHtml 와 같은 구조)."""
+    c = comparison["counts"]
+    cards = (
+        '<div class="cards" id="priorCards">'
+        f'<div class="card"><p class="label">신규 예외 (New)</p><p class="value">{c["new"]}건</p><p class="sub">전기에는 없던 예외</p></div>'
+        f'<div class="card"><p class="label">반복 예외 (Recurring)</p><p class="value">{c["recurring"]}건</p><p class="sub">전기·당기 모두 발생</p></div>'
+        f'<div class="card"><p class="label">해소 예외 (Resolved)</p><p class="value">{c["resolved"]}건</p><p class="sub">전기 기준 · 당기 미발생</p></div>'
+        '</div>'
+    )
+    rule_rows = []
+    for pr in comparison["per_rule"]:
+        cls = {"반복": "recurring", "신규": "new", "해소": "resolved"}.get(pr["verdict"], "none")
+        rule_rows.append(
+            f"<tr data-prior-rule='{esc(pr['rule_id'])}'><td class='nowrap'><strong>{esc(pr['rule_id'])}</strong></td>"
+            f"<td>{esc(pr['name'])}</td>"
+            f"<td class='amount'>{pr['prior']}건</td><td class='amount'>{pr['current']}건</td>"
+            f"<td class='amount'>{pr['new']}건</td><td class='amount'>{pr['recurring']}건</td>"
+            f"<td class='amount'>{pr['resolved']}건</td>"
+            f"<td><span class='cmp {cls}'>{esc(pr['verdict'])}</span></td></tr>"
+        )
+    table = (
+        "<div class='table-wrap'><table id='priorRuleTable'><thead><tr><th>통제</th><th>통제명</th>"
+        "<th class='amount'>전기 예외</th><th class='amount'>당기 예외</th><th class='amount'>신규</th>"
+        "<th class='amount'>반복</th><th class='amount'>해소</th><th>판정</th></tr></thead><tbody>"
+        + "".join(rule_rows) + "</tbody></table></div>"
+    )
+
+    def _lst(title: str, key: str, excs: list[dict]) -> str:
+        if not excs:
+            return (f"<div class='rule-block' data-prior-list='{key}'><h3>{title} — 0건</h3>"
+                    "<p class='note'>해당하는 예외가 없습니다.</p></div>")
+        rows_html = "".join(
+            "<tr>"
+            f"<td class='nowrap'><strong>{esc(e['rule_id'])}</strong></td>"
+            f"<td class='nowrap'><strong>{esc(e['entry_id'])}</strong></td>"
+            f"<td class='nowrap'>{esc(e['posting_date'])}</td>"
+            f"<td>{esc(e['account'])}</td><td>{esc(e['vendor'])}</td>"
+            f"<td class='amount'>{e['amount_krw']:,}원</td><td>{esc(e['detail'])}</td></tr>"
+            for e in excs
+        )
+        return (
+            f"<div class='rule-block' data-prior-list='{key}'><h3>{title} — {len(excs)}건</h3>"
+            "<div class='table-wrap'><table><thead><tr><th>통제</th><th>전표번호</th><th>전기일</th><th>계정</th><th>거래처</th>"
+            "<th class='amount'>금액</th><th>예외 사유</th></tr></thead><tbody>" + rows_html + "</tbody></table></div></div>"
+        )
+
+    lists = (
+        "<div class='prior-lists' id='priorLists'>"
+        + _lst("신규 예외 (New)", "new", comparison["new"])
+        + _lst("반복 예외 (Recurring)", "recurring", comparison["recurring"])
+        + _lst("해소 예외 (Resolved · 전기 기준)", "resolved", comparison["resolved"])
+        + "</div>"
+    )
+    return cards + table + lists
+
+
+def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합성) 데이터",
+                comparison: dict | None = None, config: dict | None = None) -> str:
+    cfg = _cfg(config)
+    rules = cfg["rules"]
     sc = data["severity_counts"]
     cards = f"""
     <section class="cards" id="cards">
       <div class="card"><p class="label">테스트 모집단</p><p class="value">{data['total_entries']}건</p><p class="sub">{esc(data['date_from'])} ~ {esc(data['date_to'])}</p></div>
-      <div class="card"><p class="label">적용 통제 테스트</p><p class="value">{len(RULES)}개</p><p class="sub">전수 검사(full population)</p></div>
+      <div class="card"><p class="label">적용 통제 테스트</p><p class="value">{len(rules)}개</p><p class="sub">전수 검사(full population)</p></div>
       <div class="card{' alert' if data['flagged_entries'] else ''}"><p class="label">예외 전표(고유)</p><p class="value">{data['flagged_entries']}건</p><p class="sub">예외율 {data['exception_rate']:.1f}%</p></div>
       <div class="card"><p class="label">예외 발생 건수</p><p class="value">{data['exception_count']}건</p><p class="sub">규칙별 합산(중복 포함)</p></div>
       <div class="card"><p class="label">예외 금액</p><p class="value">{data['flagged_amount']:,}원</p><p class="sub">전체 {data['total_amount']:,}원</p></div>
     </section>"""
 
     matrix_rows = []
-    for rule in RULES:
+    for rule in rules:
         excs = data["results"][rule["id"]]
         status = '<span class="pill bad">예외 있음</span>' if excs else '<span class="pill good">이상 없음</span>'
         matrix_rows.append(
@@ -1322,7 +1718,7 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
         )
 
     rate_rows = []
-    for rr in rule_exception_rates(data):
+    for rr in rule_exception_rates(data, cfg):
         rate_rows.append(
             f"<tr data-rate-rule='{esc(rr['rule_id'])}'>"
             f"<td class='nowrap'><strong>{esc(rr['rule_id'])}</strong></td>"
@@ -1333,13 +1729,13 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
         )
 
     blocks = []
-    for rule in RULES:
+    for rule in rules:
         excs = data["results"][rule["id"]]
         if not excs:
             continue
         rows_html = "".join(
             "<tr>"
-            f"<td class='nowrap'><strong>{esc(e['entry_id'])}</strong></td>"
+            f"<td class='nowrap'><strong>{esc(e['entry_id'])}</strong>{_cmp_badge(e.get('compare_status'))}</td>"
             f"<td class='nowrap'>{esc(e['posting_date'])}</td>"
             f"<td><span class='sev {rule['severity']}'>{SEVERITY_LABEL[rule['severity']]}</span></td>"
             f"<td>{esc(e['account'])}</td>"
@@ -1370,29 +1766,39 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
     legend = "".join(
         f'<div class="sev-row"><span class="sev-dot" style="background:{SEVERITY_COLOR[k]}"></span>'
         f"<span><strong>{SEVERITY_LABEL[k]}</strong> <small>"
-        f"{' · '.join(r['id'] for r in RULES if r['severity'] == k)}</small></span>"
+        f"{' · '.join(r['id'] for r in rules if r['severity'] == k)}</small></span>"
         f'<span class="cnt">{sc.get(k, 0)}건</span></div>'
         for k in SEVERITY_ORDER
     )
 
     chips = f'<button type="button" class="chip active" data-rule="all">ALL ({data["exception_count"]})</button>'
-    for rule in RULES:
+    for rule in rules:
         chips += (f'<button type="button" class="chip" data-rule="{rule["id"]}">'
                   f'{rule["id"]} ({len(data["results"][rule["id"]])})</button>')
 
     # 브라우저에서 실행할 규칙/설정을 그대로 내보낸다 (JS 와 Python 로직 동치성 유지)
     serializable = [{k: v for k, v in r.items() if k != "_date"} for r in rows]
     payload = json.dumps(serializable, ensure_ascii=False).replace("</", "<\\/")
-    rules_json = json.dumps([{k: r[k] for k in ("id", "name", "description", "logic", "severity")} for r in RULES],
+    rules_json = json.dumps([{k: r[k] for k in ("id", "name", "description", "logic", "severity")} for r in rules],
                             ensure_ascii=False).replace("</", "<\\/")
-    thresholds_json = json.dumps(APPROVAL_THRESHOLDS, ensure_ascii=False)
-    holidays_json = json.dumps(KR_PUBLIC_HOLIDAYS, ensure_ascii=False)
+    thresholds_json = json.dumps([list(t) for t in cfg["approval_thresholds"]], ensure_ascii=False)
+    holidays_json = json.dumps(cfg["holidays"], ensure_ascii=False)
+    sod_json = json.dumps([list(p) for p in cfg["sod_pairs"]], ensure_ascii=False)
+    prior_payload = comparison_prior_payload(comparison)
+    prior_json = (json.dumps(prior_payload, ensure_ascii=False).replace("</", "<\\/")
+                  if prior_payload is not None else "null")
     js = (REPORT_JS
           .replace("__RULES_JSON__", rules_json)
           .replace("__THRESHOLDS_JSON__", thresholds_json)
-          .replace("__NEAR_JSON__", repr(NEAR_THRESHOLD_RATIO))
-          .replace("__EVIDENCE_MIN_JSON__", str(EVIDENCE_MIN_AMOUNT))
-          .replace("__HOLIDAYS_JSON__", holidays_json))
+          .replace("__NEAR_JSON__", repr(cfg["near_threshold_ratio"]))
+          .replace("__EVIDENCE_MIN_JSON__", str(cfg["evidence_min_amount"]))
+          .replace("__HOLIDAYS_JSON__", holidays_json)
+          .replace("__DUP_MIN_JSON__", str(cfg["duplicate_min_count"]))
+          .replace("__SOD_PAIRS_JSON__", sod_json)
+          .replace("__PRIOR_JSON__", prior_json))
+    prior_available = bool(comparison and comparison.get("available"))
+    prior_body = prior_panel_html(comparison) if prior_available else ""
+    prior_attr = "" if prior_available else " hidden"
 
     return f"""<!doctype html>
 <html lang="ko">
@@ -1405,9 +1811,9 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
 <body>
 <header class="top">
   <div class="wrap">
-    <p class="eyebrow">ICFR · Internal Control over Financial Reporting — Demo · v0.7</p>
+    <p class="eyebrow">ICFR · Internal Control over Financial Reporting — Demo · v0.8</p>
     <h1>ICFR 내부통제 전표 이상치·SoD 점검 리포트 <span class="tag">샘플 데이터</span></h1>
-    <p class="sub" id="subline">대상 기간 {esc(data['date_from'])} ~ {esc(data['date_to'])} · 전표 {data['total_entries']}건 전수 테스트 · 규칙 {len(RULES)}종 · <span class="tag">{esc(dataset_label)}</span></p>
+    <p class="sub" id="subline">대상 기간 {esc(data['date_from'])} ~ {esc(data['date_to'])} · 전표 {data['total_entries']}건 전수 테스트 · 규칙 {len(rules)}종 · <span class="tag">{esc(dataset_label)}</span></p>
   </div>
 </header>
 <main class="wrap">
@@ -1459,6 +1865,11 @@ def render_html(data: dict, rows: list[dict], dataset_label: str = "샘플(합�
     </div>
     <p class="note">예외율 = 통제별 예외 건수 ÷ 전체 전표 수. 막대는 0~100% 고정 스케일(파랑 &lt;10% · 주황 10~20% · 빨강 ≥20%). 같은 전표가 여러 통제에 걸리면 통제별 건수에는 각각 중복 포함됩니다.</p>
   </section>
+  <section class="panel" id="priorPanel"{prior_attr}>
+    <h2>전기 대비 예외 — 신규 · 해소 · 반복</h2>
+    <p class="note">전기 전표 CSV(<code>--prior-input</code>)와 예외 지문을 대조합니다. <strong>신규(New)</strong> = 전기에는 없던 예외 · <strong>반복(Recurring)</strong> = 전기·당기 모두 발생 · <strong>해소(Resolved)</strong> = 전기에는 있었으나 당기에 미발생. 지문은 규칙별 핵심 속성(SoD 동일인 조합 · 주말/공휴일 종류 · 거래처+금액 · 한도 유형 · 거래처+계정)으로 만듭니다.</p>
+    <div id="priorPanelBody">{prior_body}</div>
+  </section>
   <section class="panel">
     <h2>예외 상세</h2>
     <div id="excBlocks">
@@ -1503,6 +1914,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="전표 CSV 경로 (기본: data/sample_journal.csv)")
     parser.add_argument("--output", "-o", default=str(DEFAULT_OUTPUT),
                         help="HTML 리포트 출력 경로 (기본: docs/index.html)")
+    parser.add_argument("--config", "-c", default=None,
+                        help="규칙 설정 JSON 경로 (기본: config/rules.json) — 임계값·공휴일·증빙 기준")
+    parser.add_argument("--prior-input", default=None,
+                        help="전기(이전 기간) 전표 CSV 경로 — 잡으면 신규(New)/해소(Resolved)/반복(Recurring) 비교를 추가합니다")
     parser.add_argument("--no-html", action="store_true", help="HTML 리포트 생성 생략")
     return parser.parse_args(argv)
 
@@ -1512,17 +1927,28 @@ def main(argv: list[str] | None = None) -> int:
     in_path = Path(args.input)
     out_path = Path(args.output)
     try:
+        cfg = load_config(args.config) if args.config else CONFIG
         rows = load_journal(in_path)
-        data = run_all_tests(rows)
+        data = run_all_tests(rows, cfg)
+        comparison = None
+        prior_path = None
+        if args.prior_input:
+            prior_path = Path(args.prior_input)
+            prior_rows = load_journal(prior_path)
+            prior_data = run_all_tests(prior_rows, cfg)
+            comparison = compare_exceptions(data, prior_data, cfg)
     except TestError as exc:
         print(f"오류: {exc}", file=sys.stderr)
         return 2
 
-    print_summary(data, in_path)
+    print_summary(data, in_path, comparison, cfg)
 
     if not args.no_html:
         try:
-            doc = render_html(data, rows)
+            label = "샘플(합성) 데이터"
+            if prior_path is not None:
+                label = f"샘플(합성) 데이터 · 전기 대비 ({prior_path.name})"
+            doc = render_html(data, rows, dataset_label=label, comparison=comparison, config=cfg)
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_text(doc, encoding="utf-8")
         except OSError as exc:

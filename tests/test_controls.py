@@ -15,6 +15,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "run_control_tests.py"
 SAMPLE = REPO_ROOT / "data" / "sample_journal.csv"
+PRIOR_SAMPLE = REPO_ROOT / "data" / "sample_journal_prior.csv"
+RULES_CONFIG = REPO_ROOT / "config" / "rules.json"
+ERP_SCHEMA_DOC = REPO_ROOT / "docs" / "ERP_CSV_SCHEMA.md"
 
 
 def _load_module():
@@ -431,6 +434,224 @@ class TestCLI(unittest.TestCase):
             code = rc.main(["--input", "/no/such.csv", "--no-html"])
         self.assertEqual(code, 2)
         self.assertIn("오류", buf.getvalue())
+
+
+class TestV08ConfigExternalization(unittest.TestCase):
+    """v0.8 — config/rules.json 외부화: 기본값 동일성 · 설정 변경 반영 · 검증 오류."""
+
+    def test_default_config_matches_v07_defaults(self):
+        self.assertTrue(RULES_CONFIG.is_file())
+        cfg = rc.load_config()
+        self.assertEqual([r["id"] for r in cfg["rules"]], ["CT-01", "CT-02", "CT-03", "CT-04", "CT-05"])
+        self.assertEqual(cfg["approval_thresholds"], [(5000000, 2, "LEVEL 1→2"), (20000000, 3, "LEVEL 2→3")])
+        self.assertEqual(cfg["near_threshold_ratio"], 0.90)
+        self.assertEqual(cfg["evidence_min_amount"], 100000)
+        self.assertEqual(cfg["duplicate_min_count"], 2)
+        self.assertEqual(cfg["holidays"], {"2026-10-03": "개천절", "2026-10-05": "대체공휴일(개천절)",
+                                            "2026-10-09": "한글날", "2026-12-25": "성탄절"})
+        self.assertEqual([tuple(p) for p in cfg["sod_pairs"]], [("prepared_by", "approved_by"),
+                                                               ("approved_by", "posted_by"),
+                                                               ("prepared_by", "posted_by")])
+        # 기본 설정으로 돌린 샘플 결과가 v0.7 과 동일 (예외 14건 · 심각도 높음 9/중간 2/낮음 3)
+        rows = rc.load_journal(SAMPLE)
+        data = rc.run_all_tests(rows, cfg)
+        self.assertEqual(data["exception_count"], 14)
+        self.assertEqual(data["severity_counts"], {"high": 9, "medium": 2, "low": 3})
+        self.assertEqual(data["rules_config"], "rules.json")
+
+    @staticmethod
+    def _write_cfg(td, mutate):
+        raw = json.loads(RULES_CONFIG.read_text(encoding="utf-8"))
+        mutate(raw)
+        p = Path(td) / "rules.json"
+        p.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+        return p
+
+    def test_engine_reads_external_config(self):
+        with tempfile.TemporaryDirectory() as td:
+            def mutate(raw):
+                raw["settings"]["evidence_min_amount_krw"] = 400000
+                raw["settings"]["near_threshold_ratio"] = 0.5
+                raw["settings"]["duplicate_min_count"] = 3
+                raw["holidays"]["2026-11-05"] = "임시공휴일"
+                raw["settings"]["approval_thresholds"] = [{"threshold_krw": 3000000, "required_level": 2, "label": "LEVEL 1→2"}]
+            cfg = rc.load_config(self._write_cfg(td, mutate))
+            # 증빙 기준 40만 원: 20만 원·증빙 N 은 기본(10만 원)에서는 걸리지만 새 설정에서는 걸리지 않는다
+            rows = [_row(entry_id="E1", amount_krw=200000, evidence_attached="N", posting_date="2026-11-10")]
+            self.assertEqual(len(rc.test_missing_evidence(rows)), 1)
+            self.assertEqual(len(rc.test_missing_evidence(rows, cfg)), 0)
+            # 임시공휴일 추가 → 목요일 2026-11-05 전표가 CT-02 에 걸린다
+            hol = [_row(entry_id="E2", posting_date="2026-11-05")]
+            self.assertEqual(len(rc.test_weekend_holiday(hol)), 0)
+            self.assertEqual(len(rc.test_weekend_holiday(hol, cfg)), 1)
+            self.assertIn("임시공휴일", rc.test_weekend_holiday(hol, cfg)[0]["detail"])
+            # 임계값 변경: 3,500,000원은 새 기준(300만)에서 LEVEL 2 필요 → 승인 단계 부족
+            lim = [_row(entry_id="E3", amount_krw=3500000, approval_level=1)]
+            self.assertEqual(len(rc.test_approval_limit(lim)), 0)
+            self.assertEqual(len(rc.test_approval_limit(lim, cfg)), 1)
+            # 중복 최소 건수 3: 2건 중복은 잡지 않는다
+            dup = [_row(entry_id="D1", amount_krw=100000), _row(entry_id="D2", amount_krw=100000)]
+            self.assertEqual(len(rc.test_duplicates(dup)), 2)
+            self.assertEqual(len(rc.test_duplicates(dup, cfg)), 0)
+
+    def test_invalid_config_raises(self):
+        with tempfile.TemporaryDirectory() as td:
+            cases = [
+                lambda raw: raw["rules"].pop(),                             # 규칙 누락
+                lambda raw: raw["rules"][0].update({"id": "CT-99"}),      # 지원하지 않는 ID
+                lambda raw: raw["rules"][1].update({"id": "CT-01"}),      # ID 중복 → 누락도 함께
+                lambda raw: raw["rules"][0].update({"severity": "critical"}),
+                lambda raw: raw["settings"].update({"near_threshold_ratio": 1.5}),
+                lambda raw: raw["settings"].update({"evidence_min_amount_krw": -1}),
+                lambda raw: raw["settings"].update({"duplicate_min_count": 1}),
+                lambda raw: raw["holidays"].update({"2026/12/25": "형식오류"}),
+                lambda raw: raw["settings"].update({"approval_thresholds": []}),
+            ]
+            for mutate in cases:
+                with self.assertRaises(rc.TestError):
+                    rc.load_config(self._write_cfg(td, mutate))
+            with self.assertRaises(rc.TestError):
+                rc.load_config(Path(td) / "nope.json")
+            bad = Path(td) / "broken.json"
+            bad.write_text("{not json", encoding="utf-8")
+            with self.assertRaises(rc.TestError):
+                rc.load_config(bad)
+
+    def test_cli_config_option_applied(self):
+        with tempfile.TemporaryDirectory() as td:
+            def mutate(raw):
+                raw["settings"]["near_threshold_ratio"] = 0.5
+            cfg_path = self._write_cfg(td, mutate)
+            out = Path(td) / "report.html"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = rc.main(["--input", str(SAMPLE), "--config", str(cfg_path), "--output", str(out)])
+            self.assertEqual(code, 0)
+            doc = out.read_text(encoding="utf-8")
+            self.assertIn("var NEAR = 0.5", doc)
+            self.assertIn("규칙 설정: rules.json", buf.getvalue())
+
+
+class TestV08PriorComparison(unittest.TestCase):
+    """v0.8 — 전기(이전 기간) 대비 신규(New) / 해소(Resolved) / 반복(Recurring)."""
+
+    def setUp(self):
+        self.rows = rc.load_journal(SAMPLE)
+        self.prior_rows = rc.load_journal(PRIOR_SAMPLE)
+        self.data = rc.run_all_tests(self.rows)
+        self.prior = rc.run_all_tests(self.prior_rows)
+        self.cmp = rc.compare_exceptions(self.data, self.prior)
+
+    def test_prior_sample_comparison_counts(self):
+        self.assertEqual(len(self.prior_rows), 22)
+        self.assertEqual(self.prior["exception_count"], 15)
+        c = self.cmp["counts"]
+        self.assertEqual(c["current"], 14)
+        self.assertEqual(c["prior"], 15)
+        self.assertEqual(c["new"], 4)
+        self.assertEqual(c["recurring"], 10)
+        self.assertEqual(c["resolved"], 6)
+        self.assertEqual(c["new"] + c["recurring"], c["current"])
+        per = {p["rule_id"]: p for p in self.cmp["per_rule"]}
+        self.assertEqual((per["CT-01"]["new"], per["CT-01"]["recurring"], per["CT-01"]["resolved"]), (1, 2, 1))
+        self.assertEqual((per["CT-02"]["new"], per["CT-02"]["recurring"], per["CT-02"]["resolved"]), (2, 1, 1))
+        self.assertEqual((per["CT-03"]["new"], per["CT-03"]["recurring"], per["CT-03"]["resolved"]), (0, 2, 2))
+        self.assertEqual((per["CT-04"]["new"], per["CT-04"]["recurring"], per["CT-04"]["resolved"]), (0, 4, 1))
+        self.assertEqual((per["CT-05"]["new"], per["CT-05"]["recurring"], per["CT-05"]["resolved"]), (1, 1, 1))
+        for p in self.cmp["per_rule"]:
+            self.assertEqual(p["verdict"], "반복")
+        self.assertEqual(self.cmp["prior_date_from"], "2026-08-05")
+        self.assertEqual(self.cmp["prior_date_to"], "2026-10-05")
+
+    def test_exception_status_flags(self):
+        cur = [e for rid in rc.SUPPORTED_RULE_IDS for e in self.data["results"][rid]]
+        self.assertEqual(len(cur), 14)
+        self.assertTrue(all(e["compare_status"] in ("new", "recurring") for e in cur))
+        new = [e for e in cur if e["compare_status"] == "new"]
+        self.assertEqual(sorted(e["entry_id"] for e in new),
+                         ["JE-2026-0024", "JE-2026-0031", "JE-2026-0035", "JE-2026-0036"])
+        self.assertEqual(sorted(e["entry_id"] for e in self.cmp["resolved"]),
+                         ["JE-2026-P0003", "JE-2026-P0005", "JE-2026-P0008", "JE-2026-P0009",
+                          "JE-2026-P0013", "JE-2026-P0015"])
+        self.assertTrue(all(e["compare_status"] == "resolved" for e in self.cmp["resolved"]))
+        self.assertTrue(all(isinstance(e["fingerprint"], str) and e["fingerprint"].startswith(e["rule_id"] + "|")
+                            for e in cur))
+
+    def test_fingerprint_semantics_match_across_dates(self):
+        sat_a = rc.run_all_tests([_row(entry_id="A", posting_date="2026-11-14")])  # 토요일
+        sat_b = rc.run_all_tests([_row(entry_id="B", posting_date="2026-11-21")])  # 다른 토요일
+        cmp = rc.compare_exceptions(sat_a, sat_b)
+        self.assertEqual(cmp["counts"]["new"], 0)
+        self.assertEqual(cmp["counts"]["recurring"], 1)
+        self.assertEqual(cmp["counts"]["resolved"], 0)
+        # SoD: 같은 사람 조합이면 반복, 다른 사람이면 신규
+        sod_a = rc.run_all_tests([_row(entry_id="S1", prepared_by="E1", approved_by="E1", posted_by="E3")])
+        sod_same = rc.run_all_tests([_row(entry_id="S2", prepared_by="E1", approved_by="E1", posted_by="E3")])
+        sod_other = rc.run_all_tests([_row(entry_id="S3", prepared_by="E2", approved_by="E2", posted_by="E3")])
+        self.assertEqual(rc.compare_exceptions(sod_a, sod_same)["counts"]["recurring"], 1)
+        self.assertEqual(rc.compare_exceptions(sod_a, sod_other)["counts"]["new"], 1)
+        self.assertEqual(rc.compare_exceptions(sod_a, sod_other)["counts"]["resolved"], 1)
+
+    def test_clean_current_resolves_all_prior(self):
+        clean = [_row(entry_id="CLEAN1", posting_date="2026-11-05", amount_krw=50000,
+                      approval_level=1, evidence_attached="Y")]
+        cur = rc.run_all_tests(clean)
+        cmp = rc.compare_exceptions(cur, self.prior)
+        self.assertEqual(cmp["counts"]["new"], 0)
+        self.assertEqual(cmp["counts"]["recurring"], 0)
+        self.assertEqual(cmp["counts"]["resolved"], 15)
+        self.assertTrue(all(p["verdict"] == "해소" for p in cmp["per_rule"]))
+
+    def test_render_html_shows_new_resolved_recurring(self):
+        doc = rc.render_html(self.data, self.rows, comparison=self.cmp)
+        for needle in ('id="priorPanel"', 'id="priorPanelBody"', "전기 대비 예외 — 신규 · 해소 · 반복",
+                       "신규 예외 (New)", "반복 예외 (Recurring)", "해소 예외 (Resolved",
+                       "data-prior-rule='CT-04'", "data-prior-list='new'", "data-prior-list='resolved'",
+                       "<span class='cmp new'>신규</span>", "<span class='cmp recurring'>반복</span>",
+                       "priorPanelHtml", "computeComparison", "renderPriorPanel", "PRIOR_EXCEPTIONS"):
+            self.assertIn(needle, doc)
+        self.assertNotIn("id=\"priorPanel\" hidden", doc)
+        self.assertNotIn("__PRIOR_JSON__", doc)
+        # 기본(전기 없음)에서는 패널이 숨김 상태로 출력된다
+        plain = rc.render_html(rc.run_all_tests(self.rows), self.rows)
+        self.assertIn('id="priorPanel" hidden', plain)
+        self.assertIn("var PRIOR_EXCEPTIONS = null", plain)
+
+    def test_report_summary_includes_comparison_line(self):
+        text = rc.build_report_summary(self.data, comparison=self.cmp)
+        self.assertIn("전기 대비 (2026-08-05 ~ 2026-10-05): 신규 4건 · 반복 10건 · 해소 6건", text)
+
+    def test_cli_prior_end_to_end(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "report.html"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = rc.main(["--input", str(SAMPLE), "--prior-input", str(PRIOR_SAMPLE), "--output", str(out)])
+            self.assertEqual(code, 0)
+            stdout = buf.getvalue()
+            self.assertIn("[전기 대비 — 신규 · 해소 · 반복]", stdout)
+            self.assertIn("신규 4건 · 반복 10건 · 해소 6건", stdout)
+            self.assertIn("해소(전기 기준)", stdout)
+            doc = out.read_text(encoding="utf-8")
+            self.assertIn("전기 대비", doc)
+            self.assertIn("sample_journal_prior.csv", doc)
+
+    def test_cli_prior_missing_returns_2(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            code = rc.main(["--input", str(SAMPLE), "--prior-input", "/no/such/prior.csv", "--no-html"])
+        self.assertEqual(code, 2)
+        self.assertIn("오류", buf.getvalue())
+
+
+class TestV08ErpCsvSchemaDoc(unittest.TestCase):
+    def test_doc_exists_and_covers_erp_mapping(self):
+        self.assertTrue(ERP_SCHEMA_DOC.is_file())
+        text = ERP_SCHEMA_DOC.read_text(encoding="utf-8")
+        for col in rc.REQUIRED_COLUMNS:
+            self.assertIn(col, text)
+        for needle in ("더존", "SAP", "BELNR", "BUDAT", "HKONT", "DMBTR", "LIFNR", "KOSTL", "예시"):
+            self.assertIn(needle, text)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0",
+  "description": "ICFR 내부통제 전표 테스트 규칙 설정 — 승인 한도 임계값·근접 비율·증빙 기준·중복 기준·공휴일 목록·규칙 메타데이터를 외부화합니다. 이 파일의 기본값은 v0.7 엔진에 하드코딩돼 있던 값과 동일합니다.",
+  "rules": [
+    {
+      "id": "CT-01",
+      "name": "직무분리(SoD) 위반",
+      "description": "전표 작성자·승인자·전기자 중 둘 이상이 같은 사람인지 검사",
+      "logic": "prepared_by = approved_by 또는 approved_by = posted_by 또는 prepared_by = posted_by",
+      "severity": "high"
+    },
+    {
+      "id": "CT-02",
+      "name": "주말·공휴일 전기",
+      "description": "토·일요일 또는 공휴일에 전기된 전표 검사",
+      "logic": "posting_date.weekday() ∈ {토, 일} 또는 공휴일 목록",
+      "severity": "low"
+    },
+    {
+      "id": "CT-03",
+      "name": "중복 전표(중복 매입)",
+      "description": "거래처·금액·전기일이 모두 같은 전표가 2건 이상인지 검사",
+      "logic": "(vendor_id, amount_krw, posting_date) 그룹 크기 ≥ 2",
+      "severity": "high"
+    },
+    {
+      "id": "CT-04",
+      "name": "승인 한도 우회",
+      "description": "금액 대비 승인 단계가 부족하거나, 승인 임계값의 90% 이상~미만 구간에 걸린 전표 검사",
+      "logic": "required_level > approval_level 또는 threshold × 0.9 ≤ amount < threshold",
+      "severity": "high"
+    },
+    {
+      "id": "CT-05",
+      "name": "증빙 미첨부",
+      "description": "10만 원 이상 전표 중 증빙 첨부가 N인 전표 검사",
+      "logic": "evidence_attached = 'N' and amount_krw ≥ 100,000",
+      "severity": "medium"
+    }
+  ],
+  "settings": {
+    "approval_thresholds": [
+      {"threshold_krw": 5000000, "required_level": 2, "label": "LEVEL 1→2"},
+      {"threshold_krw": 20000000, "required_level": 3, "label": "LEVEL 2→3"}
+    ],
+    "near_threshold_ratio": 0.90,
+    "evidence_min_amount_krw": 100000,
+    "duplicate_min_count": 2,
+    "sod_pairs": [
+      ["prepared_by", "approved_by"],
+      ["approved_by", "posted_by"],
+      ["prepared_by", "posted_by"]
+    ]
+  },
+  "holidays": {
+    "2026-10-03": "개천절",
+    "2026-10-05": "대체공휴일(개천절)",
+    "2026-10-09": "한글날",
+    "2026-12-25": "성탄절"
+  }
+}

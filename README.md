@@ -6,6 +6,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-12b76a)
 ![Data](https://img.shields.io/badge/data-synthetic%20only-12b76a)
+![Tests](https://img.shields.io/badge/tests-unittest%2050%20passing-12b76a)
 
 **라이브 데모** → <https://leeyoungjin-git.github.io/icfr-control-tester/>
 *(GitHub Pages — `main` 브랜치 `/docs` 폴더에서 자동 배포. `python3 scripts/run_control_tests.py` 로 `docs/index.html` 을 다시 만들고 커밋하면 사이트에 반영됩니다.)*
@@ -54,11 +55,22 @@
 | **페이지 어디에나 전표 CSV 드래그 앤 드롭** | 창 어디에나 `.csv` 를 끌어다 놓으면 전체 화면 드롭 오버레이(`#dropOverlay`)가 뜨고, 놓으면 브라우저 안에서 5개 통제 규칙을 다시 실행합니다. `.csv` 가 아닌 파일은 오류로 안내하고, 초기화 버튼은 `샘플 데이터로 초기화`로 정리했습니다 |
 | **테스트** | `python3 -m unittest discover -s tests` — 37개 테스트 (v0.7 예외율·빈 상태·드롭 5개 포함) |
 
+### v0.8 — 규칙 설정 외부화(`config/rules.json`) + ERP 전표 CSV 스키마 + 전기 대비 신규·해소·반복
+
+| 기능 | 설명 |
+|---|---|
+| **규칙 설정 외부화** | 하드코딩돼 있던 승인 한도 임계값·근접 비율(0.90)·증빙 기준(10만 원)·중복 최소 건수(2)·공휴일 목록·규칙 메타데이터를 `config/rules.json` 으로 분리했습니다. 기본값은 v0.7 과 동일하며 `--config <파일>` 로 회사 정책별 설정을 지정해 실행할 수 있습니다. 설정이 잘못되면 어떤 키가 문제인지 알려 주고 종료코드 2로 멈춥니다. 브라우저 재실행(JS)도 같은 설정 파일의 값을 그대로 내려받아 동일하게 계산합니다 |
+| **ERP 전표 CSV 매핑 스키마** | [docs/ERP_CSV_SCHEMA.md](docs/ERP_CSV_SCHEMA.md) — 표준 16컬럼 정의, **더존**(Smart A·iCUBE·ERP 10)과 **SAP**(BKPF·BSEG: `BELNR`·`BUDAT`·`HKONT`·`DMBTR`·`LIFNR`·`KOSTL` 등) 전표 추출 CSV를 표준 입력 CSV로 옮기는 컬럼 매핑·예시·변환 체크리스트 |
+| **전기 대비 신규 · 해소 · 반복** | `--prior-input <전기 CSV>` 로 이전 기간 전표를 함께 넣으면 규칙별 **예외 지문(fingerprint)** 을 대조해 당기 예외를 **신규(New)** · **반복(Recurring)** 로 표시하고, 전기에는 있었는데 당기에 없는 예외를 **해소(Resolved)** 로 보여 줍니다. 통제별 전기→당기 건수·판정표, 신규/반복/해소 목록이 리포트 패널과 터미널 요약·복사 요약에 추가됩니다. 샘플 전기 CSV `data/sample_journal_prior.csv`(합성 22건)로 바로 확인할 수 있습니다 — 샘플 기준 신규 4 · 반복 10 · 해소 6 |
+| **테스트** | `python3 -m unittest discover -s tests` — 50개 테스트 (v0.8 설정 외부화·전기 비교·ERP 스키마 문서 13개 포함) |
+
 **빠른 시작** — 표준 라이브러리만 사용, 설치할 것 없음:
 
 ```bash
 python3 scripts/run_control_tests.py               # data/sample_journal.csv → docs/index.html
-python3 -m unittest discover -s tests              # 37개 테스트
+python3 scripts/run_control_tests.py --prior-input data/sample_journal_prior.csv   # 전기 대비 비교 포함
+python3 scripts/run_control_tests.py --config config/rules.json                    # 규칙 설정 지정
+python3 -m unittest discover -s tests              # 50개 테스트
 ```
 
 ---
@@ -135,7 +147,7 @@ HTML 리포트 생성: docs/index.html
 | `approval_level` | 적용 승인 단계 (1/2/3) | `2` |
 | `evidence_attached` | 증빙 첨부 여부 (`Y`/`N`) | `Y` |
 
-**승인 한도 정책(데모 기본값)** — `scripts/run_control_tests.py` 상단 `APPROVAL_THRESHOLDS` 에서 수정
+**승인 한도 정책(데모 기본값, `config/rules.json`)** — `settings.approval_thresholds` 에서 수정
 
 | 금액 구간 | 필요 승인 단계 |
 |---|---|
@@ -143,9 +155,12 @@ HTML 리포트 생성: docs/index.html
 | 500만 원 이상 ~ 2,000만 원 미만 | LEVEL 2 이상 |
 | 2,000만 원 이상 | LEVEL 3 |
 
-- **분할 승인 의심 구간**: 다음 임계값의 90% 이상 ~ 임계값 미만 (`NEAR_THRESHOLD_RATIO = 0.90`)
-- **공휴일 목록**: `KR_PUBLIC_HOLIDAYS` (데모 기간 중심 근사 목록 → 실무에서는 공휴일 데이터로 교체)
-- **증빙 기준 금액**: `EVIDENCE_MIN_AMOUNT = 100_000`
+- **분할 승인 의심 구간**: 다음 임계값의 90% 이상 ~ 임계값 미만 (`settings.near_threshold_ratio = 0.90`)
+- **공휴일 목록**: `holidays` (데모 기간 중심 목록 → 실무에서는 공휴일 데이터로 교체)
+- **증빙 기준 금액**: `settings.evidence_min_amount_krw = 100000`
+- **중복 최소 건수**: `settings.duplicate_min_count = 2`
+- **SoD 역할 쌍**: `settings.sod_pairs` (작성자-승인자 · 승인자-전기자 · 작성자-전기자)
+- ERP(더존·SAP) 전표 추출 CSV를 표준 16컬럼으로 바꾸는 방법은 [docs/ERP_CSV_SCHEMA.md](docs/ERP_CSV_SCHEMA.md) 를 참고하세요.
 
 > ⚠ `data/sample_journal.csv` 는 **합성(synthetic) 데이터**입니다. 실존 회사·계좌·거래처·세금 정보를
 > 포함하지 않으며, 금액·이름·코드는 모두 데모용으로 지어낸 값입니다.
@@ -156,12 +171,18 @@ HTML 리포트 생성: docs/index.html
 
 ```text
 icfr-control-tester/
+├── config/
+│   └── rules.json                   # v0.8 규칙 설정 (임계값·근접 비율·증빙 기준·공휴일·규칙 메타)
 ├── data/
-│   └── sample_journal.csv           # 합성 전표 40건 (통제 예외 시드 포함)
+│   ├── sample_journal.csv           # 합성 전표 40건 (통제 예외 시드 포함)
+│   └── sample_journal_prior.csv     # 합성 전기 전표 22건 (전기 대비 비교 데모)
 ├── scripts/
 │   └── run_control_tests.py         # 5개 통제 테스트 + HTML 리포트 (stdlib only)
 ├── docs/
-│   └── index.html                   # 생성된 예외 리포트 (GitHub Pages 루트)
+│   ├── index.html                   # 생성된 예외 리포트 (GitHub Pages 루트)
+│   └── ERP_CSV_SCHEMA.md            # 더존·SAP 전표 CSV → 표준 16컬럼 매핑 스키마
+├── tests/
+│   └── test_controls.py             # 단위 테스트 50개
 ├── .gitignore
 └── README.md
 ```
@@ -181,11 +202,11 @@ icfr-control-tester/
 
 | 확장 | 내용 |
 |---|---|
-| 규칙 설정 외부화 | `config/rules.json` 으로 임계값·공휴일·증빙 기준 분리 |
-| ERP 연동 | SAP·더존 등에서 전표 추출 CSV를 그대로 `--input` 으로 투입 |
+| 규칙 설정 외부화 | `config/rules.json` 으로 임계값·공휴일·증빙 기준 분리 (v0.8 구현 완료) |
+| ERP 연동 | SAP·더존 등에서 전표 추출 CSV를 그대로 `--input` 으로 투입 (매핑 스키마 `docs/ERP_CSV_SCHEMA.md`) |
 | 예외 워크플로 | 예외 전표별 담당자·조치상태·재검토일 추적 (`exceptions.csv`) |
 | 표본·전수 모드 | 대용량은 표본 추출(MUS 등) 옵션 추가 |
-| 리포트 확장 | PDF 인쇄용 스타일(v0.4 내장), 통제별 추이 비교, 전기 대비 신규 예외 강조 |
+| 리포트 확장 | PDF 인쇄용 스타일(v0.4 내장), 통제별 추이 비교, 전기 대비 신규 예외 강조 (v0.8 구현 완료) |
 
 ---
 
@@ -206,5 +227,6 @@ icfr-control-tester/
 
 ## 라이선스 / 주의
 
+- MIT License — [LICENSE](LICENSE)
 - 샘플 데이터는 전부 합성이며 실존 기업·개인 정보가 없습니다.
 - 본 데모는 ICFR 점검 자동화의 개념 검증용이며, 공인 감사 의견이나 법적 결론을 제공하지 않습니다.
